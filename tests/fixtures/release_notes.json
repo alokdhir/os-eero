@@ -1,0 +1,17 @@
+{
+  "target": {
+    "title": "eeroOS 9.9.9",
+    "os_version": "v9.9.9",
+    "release_date": "2030-01-20T00:00:00Z",
+    "features": ["Example fix <b>one</b>", "Update file size: up to 1 MB compressed (2 MB installed)", "Impact to memory and storage: N/A"]
+  },
+  "history": [
+    {"title": "eeroOS 9.9.9", "os_version": "v9.9.9", "release_date": "2030-01-20T00:00:00Z",
+     "features": ["Example fix <b>one</b>", "Update file size: up to 1 MB compressed (2 MB installed)", "Impact to memory and storage: N/A"]},
+    {"title": "eeroOS 9.9.8", "os_version": "v9.9.8", "release_date": "2030-01-10T00:00:00Z", "features": ["Example fix two"]},
+    {"title": "eeroOS 7.17.2", "os_version": "v7.17.2", "release_date": "2029-12-01T00:00:00Z", "features": ["Running already"]},
+    {"title": "eeroOS 7.17.1", "os_version": "v7.17.1", "release_date": "2029-11-01T00:00:00Z", "features": ["Older"]},
+    "not a release",
+    {"title": "no version"}
+  ]
+}

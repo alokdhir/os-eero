@@ -54,6 +54,14 @@ Everything below is `GET`. Paths are relative to the network URL from `/2.2/acco
 
 \* For a network with 10 units and ~115 clients. About 3 requests a minute at these rates.
 
+Release notes: when an update is waiting, the network's `updates.manifest_resource` is a URL like
+`https://eeroassets.com/eeroOS-release-notes/<uuid>/v7.18.1_en.json` (an empty string when there is none).
+It is a public file, not the API: no session, 70 KB, `{target: {title, os_version, release_date, features: [...]},
+history: [same, every release back several years]}`; `target` is the waiting release, and each entry's
+`features` ends with the same two lines ("Update file size: ...", "Impact to memory and storage: ..."). eerod
+fetches it once per URL, without the session cookie and only from `https://eeroassets.com/`; the Overview
+popup shows the releases newer than the oldest running version.
+
 Not used: `/routing`, `/reservations`, `/forwards` (empty in bridge mode, and the router owns
 those now), `/profiles` (150 KB, parental controls), `/diagnostics` (only `{status}`), `/support`
 (eero's contact details), `/updates` (same as the network's `updates` object), `/ac_compat`.

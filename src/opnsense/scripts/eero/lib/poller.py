@@ -42,6 +42,7 @@ BACKOFF_MAX = 1800
 SKIP_UNAVAILABLE = 86400     # a kind eero refuses (403/404) is not asked for again for a day
 EVENT_GAP = 600              # a longer gap (the daemon was stopped): clients are closed at its start, reopened after
 PRUNE_EVERY = 3600
+NOTES_RETRY = 3600           # release notes that could not be read are asked for again after this
 
 
 class Poller:
@@ -63,6 +64,8 @@ class Poller:
         self._said = None
         self._history_since = None
         self._ended = None                  # why eero ended the last session, shown until the next sign-in
+        self.notes_url = None               # the waiting update's release notes (from the last network fetch)
+        self._notes_have = None             # the url of the cached notes ('' for none), read from the store once
 
     # --- status
 
@@ -81,6 +84,7 @@ class Poller:
             if self.token and not token:
                 self.store.forget()         # signed out: also drops a snapshot a request in flight wrote back
             self.token, self.net, self.last, self.skip_until = token, None, {}, {}
+            self.notes_url, self._notes_have = None, None
             self.failures, self.backoff_until = 0, 0
             self.client = self.make_client(token) if token else None
             if token:
@@ -95,6 +99,7 @@ class Poller:
             self.sessions.clear()
         self.store.forget()
         self.token, self.client, self.net = None, None, None
+        self.notes_url, self._notes_have = None, None
         self._ended = 'eero ended the session (%s); sign in again' % e.code
         self._status('needs_login', self._ended)
 
@@ -138,6 +143,9 @@ class Poller:
                     self._mark_history_start(prev_at)
                     self.store.add_client_events(client_events(prev, [], int(prev_at)) + client_events([], doc, int(now)))
         self.store.put(kind, doc, now)
+        if kind == 'network':
+            url = ((doc if isinstance(doc, dict) else {}).get('updates') or {}).get('manifest_resource')
+            self.notes_url = url if isinstance(url, str) and url else None
         if kind == 'networks':
             if not doc:
                 self.net = None
@@ -147,6 +155,7 @@ class Poller:
             if known.get('url') and known['url'] != doc[0]['url']:
                 self.store.forget_history()                      # another account's network: start afresh,
                 self.store.forget()                              # without its units and clients to compare with
+                self.notes_url, self._notes_have = None, None
                 self.store.put(kind, doc, now)
                 self._history_since = None
             self.net = doc[0]                                    # one network per account for now
@@ -175,7 +184,25 @@ class Poller:
                 continue
             if kind not in self.last or now - self.last[kind] >= every:
                 return kind
+        if self.notes_url and now >= self.skip_until.get('release_notes', 0):
+            if self._notes_have is None:
+                self._notes_have = (self.store.get('release_notes')[1] or {}).get('url') or ''
+            if self.notes_url != self._notes_have:
+                return 'release_notes'
         return None
+
+    def _release_notes(self, now):
+        """Fetch the waiting update's release notes, once per notes file. A public file, not the API: a
+        failure doesn't touch the session or the pacing of eero polling, it is tried again later."""
+        url = self.notes_url
+        try:
+            notes = self.client.release_notes(url)
+        except Exception:
+            self.skip_until['release_notes'] = now + NOTES_RETRY
+            return 'release notes not available'
+        self.store.put('release_notes', {'url': url, 'notes': notes}, now)
+        self._notes_have = url
+        return 'fetched release notes'
 
     def step(self, now=None):
         """Do at most one request. Returns what happened (for tests and the log)."""
@@ -193,6 +220,8 @@ class Poller:
         if not self._room(now):
             return 'pacing'
         self.sent.append(now)
+        if kind == 'release_notes':
+            return self._release_notes(now)
         try:
             doc = self._fetch(kind)
         except api.SessionInvalid as e:

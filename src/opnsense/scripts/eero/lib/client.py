@@ -33,6 +33,7 @@ import http.cookiejar
 import json
 
 API = 'https://api-user.e2ro.com'
+NOTES = 'https://eeroassets.com/'      # release notes (the network's updates.manifest_resource): public, no session
 VERSION = '/2.2'
 USER_AGENT = 'eero-ios/2026.8.1 (iPhone; iOS 18.5)'     # what eero-api sends; the API expects an app-like agent
 TIMEOUT = 20
@@ -283,3 +284,32 @@ class Client:
         """Install the waiting firmware update on every unit (the network's resources.updates,
         <network url>/updates). eero takes the body "" as JSON, as for its other calls without parameters."""
         return strip_secrets(self._request('POST', path, json_body=''))
+
+    # --- release notes (not the API: a public file, fetched without the session)
+
+    def release_notes(self, url):
+        """eero's release notes for the waiting update, from the network's `updates.manifest_resource`:
+        [{'version', 'title', 'date', 'features': [...]}, ...], newest first. Only eeroassets.com is asked."""
+        if not isinstance(url, str) or not url.startswith(NOTES):
+            raise NotAvailable('not an eero release notes URL')
+        r = self._transport('GET', url, {'User-Agent': USER_AGENT, 'Accept': 'application/json'})
+        if r.status in (403, 404):
+            raise NotAvailable('not available', r.status)
+        if r.status != 200 or len(r.body) > MAX_BODY:
+            raise TransportError('release notes', r.status)
+        try:
+            doc = json.loads(r.body)
+        except ValueError:
+            raise TransportError('unreadable release notes', r.status) from None
+        if not isinstance(doc, dict):
+            raise TransportError('unreadable release notes', r.status)
+        out, seen = [], set()
+        for e in [doc.get('target')] + (doc.get('history') if isinstance(doc.get('history'), list) else []):
+            if not isinstance(e, dict) or not isinstance(e.get('os_version'), str) or e['os_version'] in seen:
+                continue
+            seen.add(e['os_version'])
+            features = e.get('features') if isinstance(e.get('features'), list) else []
+            out.append({'version': e['os_version'], 'title': str(e.get('title') or e['os_version']),
+                        'date': str(e.get('release_date') or '')[:10],
+                        'features': [f for f in features if isinstance(f, str)]})
+        return out

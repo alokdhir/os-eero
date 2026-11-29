@@ -443,14 +443,14 @@ POSSIBILITY OF SUCH DAMAGE.
                 const box = $('<div/>');
                 groups.forEach(function (g) {
                     const tbody = $('<tbody/>');
-                    g.rows.forEach(function (r) {
-                        tbody.append($('<tr/>').append($('<td style="width: 30%"/>').text(plain(r[0])), $('<td/>').text(plain(r[1]))));
+                    g.rows.forEach(function (r, i) {
+                        const value = $('<td/>').text(plain(r[1]));
+                        if (g.update && g.update.row === i) {   /* the waiting version: opens its release notes */
+                            value.empty().append($('<a href="#" class="eero-notes"/>').text(plain(r[1])).data('update', g.update));
+                        }
+                        tbody.append($('<tr/>').append($('<td style="width: 30%"/>').text(plain(r[0])), value));
                     });
                     box.append($('<h4/>').text(plain(g.title)));
-                    if (g.install && canReboot) {
-                        box.append($('<p/>').append($('<button type="button" class="btn btn-default btn-xs eero-update"/>')
-                            .html('<i class="fa fa-download"></i> {{ lang._('Install the update now') }}')));
-                    }
                     box.append($('<table class="table table-striped table-condensed" style="margin-bottom: 20px"/>').append(tbody));
                 });
                 if (canReboot) {
@@ -636,26 +636,50 @@ POSSIBILITY OF SUCH DAMAGE.
                 }
             });
         });
-        /* install the waiting firmware update: like rebooting every unit, so the same warning */
-        $(document).on('click', '.eero-update', function () {
-            BootstrapDialog.confirm({
-                title: '{{ lang._('Install the update now') }}',
-                message: '{{ lang._('eero installs the update on every unit, and each one restarts. Wi-Fi goes down everywhere, and anything plugged into an eero loses its connection, for several minutes.') }}',
-                type: BootstrapDialog.TYPE_DANGER,
-                btnOKLabel: '{{ lang._('Install') }}',
-                btnOKClass: 'btn-danger',
-                callback: function (yes) {
-                    if (!yes) return;
-                    post('/api/eero/units/update', {}, function (failure) {
-                        BootstrapDialog.show({
-                            type: failure ? BootstrapDialog.TYPE_DANGER : BootstrapDialog.TYPE_INFO,
-                            title: failure ? '{{ lang._('Not installed') }}' : '{{ lang._('Installing') }}',
-                            message: failure ? $('<div/>').text(plain(failure)) : '{{ lang._('eero is installing the update now. Units show as offline here while they restart, and the new firmware once eero reports it.') }}',
-                            buttons: [{label: '{{ lang._('Close') }}', action: dlg => dlg.close()}]
-                        });
-                        if (!failure) showNetwork();
-                    });
-                }
+        /* the waiting firmware update: its release notes (like core's changelog dialog), then Update now. Installing
+           is like rebooting every unit, so the same warning */
+        function installUpdate() {
+            post('/api/eero/units/update', {}, function (failure) {
+                BootstrapDialog.show({
+                    type: failure ? BootstrapDialog.TYPE_DANGER : BootstrapDialog.TYPE_INFO,
+                    title: failure ? '{{ lang._('Not installed') }}' : '{{ lang._('Installing') }}',
+                    message: failure ? $('<div/>').text(plain(failure)) : '{{ lang._('eero is installing the update now. Units show as offline here while they restart, and the new firmware once eero reports it.') }}',
+                    buttons: [{label: '{{ lang._('Close') }}', action: dlg => dlg.close()}]
+                });
+                if (!failure) showNetwork();
+            });
+        }
+        $(document).on('click', '.eero-notes', function (e) {
+            e.preventDefault();
+            const update = $(this).data('update') || {}, notes = update.notes || [];
+            const heading = n => plain(n.title) + (n.date ? ' (' + plain(n.date) + ')' : '');
+            const body = $('<div/>');
+            notes.forEach(function (n) {
+                if (notes.length > 1) body.append($('<h4/>').text(heading(n)));
+                const list = $('<ul/>');
+                n.features.forEach(f => list.append($('<li/>').text(plain(f))));
+                body.append(n.features.length ? list : $('<p class="text-muted"/>').text('{{ lang._('No notes for this release.') }}'));
+            });
+            if (!notes.length) {
+                body.append($('<p class="text-muted"/>').text('{{ lang._('eero has not published release notes for this update, or the router has not fetched them yet.') }}'));
+            }
+            const install = update.install && canReboot;
+            body.append($('<hr/>'), $('<p/>').text(install
+                ? '{{ lang._('eero installs the update on every unit, and each one restarts. Wi-Fi goes down everywhere, and anything plugged into an eero loses its connection, for several minutes.') }}'
+                : (canReboot ? '{{ lang._('eero cannot install this update right now: it may be installing it already, or was asked to in the last half hour.') }}'
+                             : '{{ lang._('Installing updates needs the privilege to reboot eero units.') }}')));
+            BootstrapDialog.show({
+                type: BootstrapDialog.TYPE_PRIMARY,
+                title: notes.length === 1 ? heading(notes[0]) : '{{ lang._('eero firmware update') }} ' + $(this).text(),
+                message: body,
+                buttons: install ? [{
+                    label: '{{ lang._('Update now') }}',
+                    cssClass: 'btn-primary',
+                    action: function (dlg) { dlg.close(); installUpdate(); }
+                }, {
+                    label: '{{ lang._('Cancel') }}',
+                    action: dlg => dlg.close()
+                }] : [{label: '{{ lang._('Close') }}', action: dlg => dlg.close()}]
             });
         });
         $('#eero_signout').on('click', function () {

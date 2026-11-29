@@ -22,11 +22,11 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+import copy
+import json
 import os
 import tempfile
 import unittest
-
-import json
 
 from helpers import fixture_doc
 import query
@@ -175,7 +175,7 @@ class TestTabs(unittest.TestCase):
     def test_network_update(self):
         net, eeros = fixture_doc("network")["data"], fixture_doc("eeros")["data"]
         updates = {g["title"]: g for g in query.network(net, units=eeros)}["Updates"]
-        self.assertNotIn("install", updates)
+        self.assertNotIn("update", updates)
         self.assertEqual(dict(updates["rows"])["Running"], "v7.17.2-139")
         self.assertEqual(dict(updates["rows"])["Update available"], "No")
         self.assertRegex(dict(updates["rows"])["Last updated"], r"^20(25-12-31|26-01-0[12]) \d\d:00$")    # local time
@@ -183,13 +183,39 @@ class TestTabs(unittest.TestCase):
         eeros[0]["os_version"] = "v7.17.1-5"
         net["updates"].update(has_update=True, can_update_now=True, update_required=True, update_to_firmware="v9.9.9-1")
         updates = {g["title"]: g for g in query.network(net, units=eeros)}["Updates"]
-        self.assertTrue(updates["install"])
+        self.assertTrue(updates["update"]["install"])
+        self.assertEqual(updates["rows"][updates["update"]["row"]][0], "Update available")
+        self.assertEqual(updates["update"]["notes"], [])                             # none fetched
         self.assertEqual(dict(updates["rows"])["Running"], "v7.17.2-139 on 2 units, v7.17.1-5 on 1 unit")
         self.assertEqual(dict(updates["rows"])["Update available"], "v9.9.9-1 (required)")
         asked = {g["title"]: g for g in query.network(net, units=eeros, update_requested=1000, now=1060)}["Updates"]
-        self.assertNotIn("install", asked)                                           # asked a minute ago
+        self.assertFalse(asked["update"]["install"])                                 # asked a minute ago
         later = query.network(net, units=eeros, update_requested=1000, now=1000 + 3600)
-        self.assertTrue({g["title"]: g for g in later}["Updates"]["install"])
+        self.assertTrue({g["title"]: g for g in later}["Updates"]["update"]["install"])
+        net["updates"]["can_update_now"] = False
+        self.assertFalse({g["title"]: g for g in query.network(net, units=eeros)}["Updates"]["update"]["install"])
+
+    def test_release_notes(self):
+        doc = fixture_doc("release_notes")
+        notes = {"url": "x", "notes": [{"version": e["os_version"], "title": e["title"], "date": e["release_date"][:10],
+                                        "features": e["features"]} for e in doc["history"] if isinstance(e, dict) and "os_version" in e]}
+        got = query.release_notes(notes, ["v7.17.2-139", "v7.17.1-5"], "v9.9.9-1")
+        self.assertEqual([n["title"] for n in got], ["eeroOS 9.9.9", "eeroOS 9.9.8", "eeroOS 7.17.2"])  # newer than the oldest
+        self.assertEqual(got[0]["features"], ["Example fix <b>one</b>"])                                 # no boilerplate
+        self.assertEqual(got[0]["date"], "2030-01-20")
+        only = query.release_notes(notes, ["v9.9.8-1"], "v9.9.9-1")
+        self.assertEqual([n["title"] for n in only], ["eeroOS 9.9.9"])
+        self.assertEqual([n["title"] for n in query.release_notes(notes, [], "v9.9.9")], ["eeroOS 9.9.9"])
+        self.assertEqual(query.release_notes(notes, [], "Yes"), [])
+        same = copy.deepcopy(notes)
+        same["notes"][1]["features"] = ["Example fix <b>one</b>"]                   # the same as 9.9.9's: shown once
+        self.assertEqual([n["title"] for n in query.release_notes(same, ["v7.17.2"], "v9.9.9")], ["eeroOS 9.9.9"])
+        self.assertEqual(query.release_notes(None, [], "v9.9.9"), [])
+        self.assertEqual(query.release_notes({"notes": ["junk", {"version": None}]}, [], "v9.9.9"), [])
+        net, eeros = fixture_doc("network")["data"], fixture_doc("eeros")["data"]
+        net["updates"].update(has_update=True, update_to_firmware="v9.9.9-1")
+        updates = {g["title"]: g for g in query.network(net, units=eeros, notes=notes)}["Updates"]
+        self.assertEqual([n["title"] for n in updates["update"]["notes"]], ["eeroOS 9.9.9", "eeroOS 9.9.8"])
 
     def test_network_guest_without_name(self):
         net = fixture_doc("network")["data"]

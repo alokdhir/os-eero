@@ -227,10 +227,44 @@ def _local_time(iso):
         return iso
 
 
-def network(net, thread=None, speedtests=None, units=None, update_requested=None, now=None):
-    """The Overview tab: [{'title': ..., 'rows': [[label, value], ...]}, ...]; values are plain text. The
-    Updates group has 'install': true when eero has an update it can install now and nobody asked for it in the
-    last half hour (units.py update)."""
+def _version(text):
+    """'v7.18.1-110' -> (7, 18, 1); None if it has no version number."""
+    nums = re.findall(r'[0-9]+', str(text or '').split('-')[0])
+    return tuple(int(n) for n in nums[:3]) if nums else None
+
+
+BOILERPLATE = ('update file size', 'impact to memory and storage')     # the same lines in every release
+
+
+def release_notes(notes, running, waiting):
+    """The releases between what the units run (the oldest of them) and the waiting update, newest first;
+    eero's notes (the poller's release_notes snapshot) without the lines every release has, and without an
+    older release whose notes are the same as the newer one's."""
+    notes = notes.get('notes') if isinstance(notes, dict) else None
+    top = _version(waiting)
+    if not isinstance(notes, list) or top is None:
+        return []
+    have = [v for v in (_version(r) for r in running) if v]
+    low = min(have) if have else None
+    out = []
+    for n in notes:
+        if not isinstance(n, dict):
+            continue
+        v = _version(n.get('version'))
+        if v is None or v > top or (v < top and (low is None or v <= low)):
+            continue
+        features = [f for f in n.get('features') or [] if isinstance(f, str) and not f.lower().startswith(BOILERPLATE)]
+        if out and features == out[-1]['features']:
+            continue                        # eero repeats a release's notes for its follow-up: show them once
+        out.append({'title': n.get('title') or n.get('version'), 'date': n.get('date') or '', 'features': features})
+    return out
+
+
+def network(net, thread=None, speedtests=None, units=None, update_requested=None, now=None, notes=None):
+    """The Overview tab: [{'title': ..., 'rows': [[label, value], ...]}, ...]; values are plain text. When eero
+    has an update waiting, the Updates group has 'update': {'row': the index of the "Update available" row,
+    'notes': release_notes(), 'install': true when it can be installed now and nobody asked for it in the
+    last half hour (units.py update)}."""
     if not isinstance(net, dict):
         return []
     health = net.get('health') or {}
@@ -305,8 +339,13 @@ def network(net, thread=None, speedtests=None, units=None, update_requested=None
         rows = [[label, str(value)] for label, value in rows if value not in (None, '')]
         if rows:
             out.append({'title': title, 'rows': rows})
-    if updates.get('has_update') and updates.get('can_update_now') and not updates.get('update_status') and not asked:
-        next(g for g in out if g['title'] == 'Updates')['install'] = True
+    if updates.get('has_update'):
+        group = next(g for g in out if g['title'] == 'Updates')
+        group['update'] = {
+            'row': next(i for i, r in enumerate(group['rows']) if r[0] == 'Update available'),
+            'notes': release_notes(notes, running, waiting),
+            'install': bool(updates.get('can_update_now') and not updates.get('update_status') and not asked),
+        }
     return out
 
 
@@ -567,7 +606,7 @@ def main(argv):
         result = clients(_cached('clients'), include_all=len(argv) > 2 and argv[2] == 'all')
     elif what == 'network':
         result = network(_cached('network'), _cached('thread'), _cached('speedtest'), _cached('units'),
-                         _state('update_requested'))
+                         _state('update_requested'), notes=_cached('release_notes'))
     elif what == 'client':
         result = client(argv[2] if len(argv) > 2 else '', hours_arg(argv[3] if len(argv) > 3 else 24))
     elif what == 'moves':

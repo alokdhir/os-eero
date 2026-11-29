@@ -45,6 +45,7 @@ class FakeClient:
         self.calls = []
         self.fail = {}
         self.clients_doc = copy.deepcopy(fixture_doc("devices")["data"])
+        self.network_doc = {"name": "Example"}
 
     def _call(self, name, value):
         self.calls.append(name)
@@ -56,7 +57,10 @@ class FakeClient:
         return self._call("networks", fixture_doc("account")["data"]["networks"]["data"])
 
     def network(self, net):
-        return self._call("network", {"name": "Example", "url": net})
+        return self._call("network", dict(self.network_doc, url=net))
+
+    def release_notes(self, url):
+        return self._call("release_notes", [{"version": "v9.9.9", "title": "eeroOS 9.9.9", "date": "", "features": [url]}])
 
     def units(self, net):
         return self._call("units", fixture_doc("eeros")["data"])
@@ -118,6 +122,29 @@ class TestPoller(unittest.TestCase):
         # five minutes: the network too
         later = [s for s in self.run_for(300, 10) if s.startswith("fetched")]
         self.assertEqual(later, ["fetched units", "fetched clients", "fetched network"])
+
+    def test_release_notes_once_per_file(self):
+        self.sessions.save("tok")
+        self.run_for(0, 10)
+        c = self.made[0]
+        self.assertNotIn("release_notes", c.calls)                      # no update waiting: nothing to read
+        c.network_doc = {"updates": {"manifest_resource": "https://eeroassets.com/a.json"}}
+        c.fail["release_notes"] = [api.TransportError("network")]
+        steps = self.run_for(300, 10)
+        self.assertIn("release notes not available", steps)
+        self.assertEqual(self.store.state()["status"], "ok")             # eero polling is not affected
+        self.assertEqual(self.poller.backoff_until, 0)
+        self.assertNotIn("fetched release notes", self.run_for(600, 10))  # retried after an hour, not sooner
+        self.assertIn("fetched release notes", self.run_for(3900, 10))
+        self.assertEqual(self.store.get("release_notes")[1]["url"], "https://eeroassets.com/a.json")
+        self.assertEqual(c.calls.count("release_notes"), 2)
+        self.assertNotIn("fetched release notes", self.run_for(4200, 10))  # same file: not again
+        c.network_doc = {"updates": {"manifest_resource": "https://eeroassets.com/b.json"}}
+        self.assertIn("fetched release notes", self.run_for(4500, 10))
+        # a restarted daemon doesn't fetch notes it has
+        self.poller = Poller(self.store, self.sessions, self.make, rand=lambda: 0.5)
+        self.run_for(5000, 10)
+        self.assertNotIn("release_notes", self.made[-1].calls)
 
     def test_requests_per_minute_capped(self):
         self.sessions.save("tok")

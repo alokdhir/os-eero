@@ -41,8 +41,8 @@ class FakeTransport:
         self.calls = []
 
     def __call__(self, method, url, headers, json_body=None, form=None, timeout=None):
-        assert url.startswith(client.API), url
-        path = url[len(client.API):]
+        assert url.startswith((client.API, client.NOTES)), url
+        path = url[len(client.API):] if url.startswith(client.API) else url
         self.calls.append({"method": method, "path": path, "headers": headers, "json": json_body, "form": form})
         answers = self.answers.get((method, path))
         if not answers:
@@ -261,6 +261,22 @@ class TestLogin(unittest.TestCase):
         t = FakeTransport({("POST", path): [Response(200, {}, b'{"meta": {"code": 200}, "data": null}')]})
         self.assertIsNone(Client(t, TOKEN).install_update(path))
         self.assertEqual((t.calls[0]["method"], t.calls[0]["json"]), ("POST", ""))
+
+    def test_release_notes(self):
+        url = client.NOTES + "eeroOS-release-notes/00000000-0000-0000-0000-000000000000/v9.9.9_en.json"
+        t = FakeTransport({("GET", url): [ok("release_notes"), Response(404, {}, b""), Response(200, {}, b"[]")]})
+        c = Client(t, TOKEN)
+        notes = c.release_notes(url)
+        self.assertEqual([n["version"] for n in notes], ["v9.9.9", "v9.9.8", "v7.17.2", "v7.17.1"])  # target once
+        self.assertEqual(notes[0]["date"], "2030-01-20")
+        self.assertEqual(notes[0]["features"][0], "Example fix <b>one</b>")                      # escaped by the page
+        self.assertNotIn("Cookie", t.calls[0]["headers"])                                          # no session
+        self.assertRaises(client.NotAvailable, c.release_notes, url)
+        self.assertRaises(client.TransportError, c.release_notes, url)
+        for other in ("https://eeroassets.com.example.net/x.json", "http://eeroassets.com/x.json",
+                      client.API + "/2.2/account", None):
+            self.assertRaises(client.NotAvailable, c.release_notes, other)
+        self.assertEqual(len(t.calls), 3)
 
 
 if __name__ == "__main__":
