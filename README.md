@@ -18,7 +18,8 @@ which unit it's on, and the network's settings.
   across all clients.
 - **Overview**: the eero network's settings and health, and which unit is primary: bridge or
   router mode, DHCP and DNS, band steering, WPA3, guest network, firmware and updates, last speed
-  test. Reboot all units from here, or install a waiting firmware update.
+  test. Reboot all units from here; a waiting firmware update's version opens eero's release notes,
+  with *Update now*.
 - **Dashboard widget**: status, units online and Wi-Fi clients.
 
 Looking is one privilege (*eero*). Settings and the eero account (*eero: settings and account*), renaming
@@ -94,7 +95,7 @@ eero's API isn't public or documented, and eero can change it without notice. Se
 
 ## Security
 
-The plugin talks only to eero's API, over HTTPS with certificates checked, and listens on no network port. Its pages are behind OPNsense's login and privileges. Since 1.1 the service and the scripts behind the GUI run as a dedicated `eero` user, not root. That user owns the session and the database and can't read OPNsense's configuration.
+The plugin talks only to eero, over HTTPS with certificates checked: its API, and, when a firmware update is waiting, the release notes eero links to on eeroassets.com (a public file, fetched without your session). It listens on no network port. Its pages are behind OPNsense's login and privileges. Since 1.1 the service and the scripts behind the GUI run as a dedicated `eero` user, not root. That user owns the session and the database and can't read OPNsense's configuration.
 
 ## Install
 

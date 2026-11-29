@@ -18,9 +18,20 @@ makers.
 Plugin Changelog
 ================
 
+1.2
+
+* A waiting firmware update's version (Overview) opens eero's release notes for
+  the releases since the one the units run, with Update now and Cancel; it
+  replaces the separate install button
+* The service fetches those notes from eeroassets.com, once per release,
+  without the eero session
+* 1.1's entry below no longer says nothing runs as root: the service's
+  supervisor does, and the GUI's scripts start as root before switching
+
 1.1
 
-Security release: nothing in the plugin runs as root any more, the same change as
+Security release: the service and the scripts behind the GUI run as a dedicated
+eero user instead of root, the same change as
 https://github.com/alokdhir/os-loupe/issues/1 brought to Loupe
 
 * The poller and the scripts behind the GUI run as a dedicated, unprivileged eero user
