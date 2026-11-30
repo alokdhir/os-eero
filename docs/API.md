@@ -69,14 +69,22 @@ those now), `/profiles` (150 KB, parental controls), `/diagnostics` (only `{stat
 
 ## What we change
 
-The only changes the plugin makes (decided 2026-10-15; installing updates added 2026-10-31): renaming and
-rebooting units, and installing the firmware update eero has waiting.
+The only changes the plugin makes (decided 2026-10-15; installing updates added 2026-10-31, pausing clients
+2026-11-30): renaming and rebooting units, installing the firmware update eero has waiting, pausing a
+client's internet.
+
+Moving a client to another unit: no way found (2026-11-30). eero has no call to put a client on a unit, and
+neither pausing nor blocking makes it reconnect (below). Rebooting its unit does, but moves every client on it,
+and they still choose where to go.
 
 | Call | Body | Use |
 |---|---|---|
 | `PUT /2.2/eeros/<id>` (the unit's `url`) | form `location=<name>` | Rename a unit (the name the app shows). From eero-api's `set_location`. Verified 2026-10-15: the next GET returned the new name; eero accepts a name another unit already has |
 | `POST /2.2/eeros/<id>/reboot` (the unit's `resources.reboot`) | none | Reboot one unit. Verified 2026-10-15: accepted at once; the next read had `state: REBOOTING` (still `heartbeat_ok: true`, then false), the unit's link dropped twice in the first 30 s, and it was `ONLINE` with a new `last_reboot` about 3 min later |
 | `POST <network>/reboot` | none | Reboot every unit (~3 min without Wi-Fi). Not tried from the plugin |
+| `PUT /2.3/networks/<id>/devices/<mac>` (the client's `url`, on 2.3) | JSON `{"paused": true\|false}` | Pause or resume a client's internet. From eero-api's `pause_device`, verified there on 2.3; on 2.2 eero answers 200 and keeps nothing, so the plugin checks `paused` in the answer. A paused client stays connected to its unit: verified 2026-11-30, pause then resume 7 s later left a client on the same unit |
+| `POST /2.2/networks/<id>/blacklist` (the network's `resources.device_blacklist`) | form `mac=<aa:bb:…>` | Block a client (eero-api's `add_to_blacklist`). Not used by the plugin. Tried 2026-11-30 on a 2.4 GHz client, bridge mode: accepted, the client read `blacklisted: true` but stayed `connected` on the same unit, and was active mid-block, for 90 s |
+| `DELETE <blacklist>/<mac without colons>` | none | Unblock. Accepted 2026-11-30 |
 | `POST <network>/updates` (the network's `resources.updates`) | JSON `""` | Install the waiting update on every unit. From eero-api's `apply_update` (marked unverified there). Only sent when the network's `updates` has `has_update` and `can_update_now` and no `update_status` |
 
 Installing an update (first done from the plugin 2026-10-31, 10 units, 7.17.2 to 7.17.3): eero accepted

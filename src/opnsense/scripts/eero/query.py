@@ -211,6 +211,7 @@ def clients(docs, include_all=False):
             'connected': bool(d.get('connected')),
             'last_seen': d.get('last_active') or '',
             'private_mac': bool(d.get('is_private')),
+            'paused': bool(d.get('paused')),            # internet paused (in the eero app or here)
         })
     return rows
 

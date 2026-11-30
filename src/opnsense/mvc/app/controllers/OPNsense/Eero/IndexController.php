@@ -40,10 +40,11 @@ class IndexController extends \OPNsense\Base\IndexController
         $keep = max(1, min(90, (int)(string)(new \OPNsense\Eero\Eero())->general->history_days));
         $periods = array_values(array_unique(array_merge(array_filter([1, 7, 30], fn($d) => $d < $keep), [$keep])));
         $this->view->periods = $periods;
-        /* the rename pencil, the reboot buttons and the Settings tab only for users with those privileges */
+        /* the rename pencil, the reboot and pause buttons and the Settings tab only for users with those privileges */
         $acl = new \OPNsense\Core\ACL();
         $this->view->canRename = $acl->isPageAccessible($this->getUserName(), '/api/eero/units/rename');
         $this->view->canReboot = $acl->isPageAccessible($this->getUserName(), '/api/eero/units/reboot');
+        $this->view->canPause = $acl->isPageAccessible($this->getUserName(), '/api/eero/clients/pause');
         $this->view->canSettings = $acl->isPageAccessible($this->getUserName(), '/api/eero/settings/set');
         $this->view->pick('OPNsense/Eero/index');
     }

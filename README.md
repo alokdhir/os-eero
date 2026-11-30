@@ -14,8 +14,8 @@ which unit it's on, and the network's settings.
   with the pencil next to its name, or reboot it from its page.
 - **Clients**: every Wi-Fi client: name, which unit it's on, band and channel, signal, connection
   quality (eero's 0-5 bars), address, and when it was last seen. Each client has its own page with
-  the time it spent on each unit and its moves between them; *Recent moves* lists the latest moves
-  across all clients.
+  the time it spent on each unit and its moves between them, and pauses or resumes its internet;
+  *Recent moves* lists the latest moves across all clients.
 - **Overview**: the eero network's settings and health, and which unit is primary: bridge or
   router mode, DHCP and DNS, band steering, WPA3, guest network, firmware and updates, last speed
   test. Reboot all units from here; a waiting firmware update's version opens eero's release notes,
@@ -23,8 +23,9 @@ which unit it's on, and the network's settings.
 - **Dashboard widget**: status, units online and Wi-Fi clients.
 
 Looking is one privilege (*eero*). Settings and the eero account (*eero: settings and account*), renaming
-(*eero: rename units*) and rebooting or updating (*eero: reboot and update units*) each have their own,
-under System → Access → Users or Groups. Renames, reboots and updates are logged with the user who asked.
+(*eero: rename units*), rebooting or updating (*eero: reboot and update units*) and pausing clients
+(*eero: pause clients*) each have their own, under System → Access → Users or Groups. Every change is
+logged with the user who asked.
 
 ## Screenshots
 

@@ -115,6 +115,9 @@ class TestTabs(unittest.TestCase):
         self.assertNotIn("02:00:00:00:03:03", [r["mac"] for r in now])            # wired: left out
         self.assertTrue(laptop["named"])
         self.assertTrue(next(r for r in now if r["mac"] == "02:00:00:00:03:02")["private_mac"])
+        self.assertFalse(laptop["paused"])
+        docs[0]["paused"] = True
+        self.assertTrue(query.clients(docs)[0]["paused"])
 
     def test_client_address(self):
         docs = fixture_doc("devices")["data"]

@@ -262,6 +262,16 @@ class TestLogin(unittest.TestCase):
         self.assertIsNone(Client(t, TOKEN).install_update(path))
         self.assertEqual((t.calls[0]["method"], t.calls[0]["json"]), ("POST", ""))
 
+    def test_set_paused_goes_to_2_3(self):
+        dev = "/2.2/networks/1000001/devices/020000000301"
+        put = ("PUT", "/2.3/networks/1000001/devices/020000000301")
+        t = FakeTransport({put: [Response(200, {}, b'{"meta": {"code": 200}, "data": {"paused": true}}')]})
+        self.assertEqual(Client(t, TOKEN).set_paused(dev, True), {"paused": True})
+        self.assertEqual((t.calls[0]["json"], t.calls[0]["headers"]["Cookie"]), ({"paused": True}, "s=" + TOKEN))
+        for bad in ("/2.2/eeros/2000001", "/2.3/networks/1000001/devices/x"):
+            with self.assertRaises(ValueError):
+                Client(FakeTransport({}), TOKEN).set_paused(bad, True)
+
     def test_release_notes(self):
         url = client.NOTES + "eeroOS-release-notes/00000000-0000-0000-0000-000000000000/v9.9.9_en.json"
         t = FakeTransport({("GET", url): [ok("release_notes"), Response(404, {}, b""), Response(200, {}, b"[]")]})

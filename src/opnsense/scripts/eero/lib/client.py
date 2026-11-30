@@ -22,7 +22,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""eero cloud API client: the calls the plugin needs, read-only apart from login.
+"""eero cloud API client: the calls the plugin needs. Reads, login, and the few changes the plugin makes.
 
 The API is the private one the eero app uses (see docs/API.md; fulviofreitas/eero-api is the reference).
 HTTP goes through a transport (RequestsTransport on the router, a fake in tests), so this module needs
@@ -35,6 +35,7 @@ import json
 API = 'https://api-user.e2ro.com'
 NOTES = 'https://eeroassets.com/'      # release notes (the network's updates.manifest_resource): public, no session
 VERSION = '/2.2'
+DEVICE_WRITES = '/2.3'      # changes to a client: 2.2 accepts them and keeps nothing
 USER_AGENT = 'eero-ios/2026.8.1 (iPhone; iOS 18.5)'     # what eero-api sends; the API expects an app-like agent
 TIMEOUT = 20
 MAX_BODY = 10 * 1024 * 1024
@@ -284,6 +285,15 @@ class Client:
         """Install the waiting firmware update on every unit (the network's resources.updates,
         <network url>/updates). eero takes the body "" as JSON, as for its other calls without parameters."""
         return strip_secrets(self._request('POST', path, json_body=''))
+
+    def set_paused(self, device, paused):
+        """Pause or resume a client's internet. `device` is the client's url (/2.2/networks/<id>/devices/<mac>).
+        The change goes to version 2.3 of the same path: on 2.2 eero answers 200 but keeps nothing (eero-api
+        pause_device). A paused client stays connected to its unit; only its internet stops."""
+        path = path_of(device)
+        if not path.startswith(VERSION + '/networks/') or '/devices/' not in path:
+            raise ValueError('not an eero device path')
+        return strip_secrets(self._request('PUT', DEVICE_WRITES + path[len(VERSION):], json_body={'paused': bool(paused)}))
 
     # --- release notes (not the API: a public file, fetched without the session)
 

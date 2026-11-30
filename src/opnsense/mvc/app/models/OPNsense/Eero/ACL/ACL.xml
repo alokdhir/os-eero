@@ -28,4 +28,10 @@
             <pattern>api/eero/units/update</pattern>
         </patterns>
     </page-eero-reboot>
+    <page-eero-clients>
+        <name>eero: pause clients</name>
+        <patterns>
+            <pattern>api/eero/clients/pause</pattern>
+        </patterns>
+    </page-eero-clients>
 </acl>

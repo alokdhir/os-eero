@@ -118,6 +118,8 @@ POSSIBILITY OF SUCH DAMAGE.
         const canRename = {{ canRename ? 'true' : 'false' }};
         const canReboot = {{ canReboot ? 'true' : 'false' }};
         const canSettings = {{ canSettings ? 'true' : 'false' }};
+        const canPause = {{ canPause ? 'true' : 'false' }};
+        const pausedLabel = ' <span class="label label-warning" title="{{ lang._('Internet paused: it stays on the Wi-Fi, but reaches nothing outside the network') }}">{{ lang._('Paused') }}</span>';
         function renameButton(row) {
             return canRename ? '<i class="fa fa-pencil eero-edit" title="{{ lang._('Rename this unit') }}" data-id="' + esc(row.id)
                 + '" data-name="' + esc(row.name) + '"></i>' : '';
@@ -149,7 +151,8 @@ POSSIBILITY OF SUCH DAMAGE.
                 /* icon: a Font Awesome class from Loupe (when installed); only fa-* class names are used */
                 const icon = /^[a-z0-9 -]+$/.test(row.icon || '') ? '<i class="' + row.icon + ' fa-fw text-muted"></i> ' : '<i class="fa fa-fw"></i> ';
                 const tip = row.mac + (row.private_mac ? ' {{ lang._('(private address)') }}' : '');
-                return icon + '<a href="#client=' + encodeURIComponent(plain(row.mac)) + '" title="' + esc(tip) + '">' + esc(row.name) + '</a>';
+                return icon + '<a href="#client=' + encodeURIComponent(plain(row.mac)) + '" title="' + esc(tip) + '">' + esc(row.name) + '</a>'
+                    + (row.paused ? pausedLabel : '');
             },
             bars: function (column, row) {
                 /* a 0-5 rating from eero (mesh quality, client connection quality) as a signal meter: five
@@ -310,10 +313,16 @@ POSSIBILITY OF SUCH DAMAGE.
                     ? '{{ lang._('Now on') }} <strong>' + esc(c.unit) + '</strong>' + (c.band ? ' · ' + esc(c.band) : '')
                       + (c.signal !== null ? ' · ' + esc(c.signal) + ' dBm' : '') + (c.quality !== null ? ' · {{ lang._('quality') }} ' + esc(c.quality) + '/5' : '')
                     : '{{ lang._('Not connected') }}' + (c.last_seen ? ', {{ lang._('last seen') }} ' + esc(new Date(Date.parse(plain(c.last_seen))).toLocaleString()) : '');
-                $d.append($('<h2 class="eero-detail-title"/>').html(icon + esc(c.name)
+                $d.append($('<h2 class="eero-detail-title"/>').html(icon + esc(c.name) + (c.paused ? pausedLabel : '')
                     + ' <small class="text-muted">' + esc([plain(c.type), plain(c.mac) + (c.private_mac ? ' {{ lang._('(private address)') }}' : '')].filter(Boolean).join(' · '))
                     + (c.ip ? ' · ' + formatters.address({id: 'ip'}, c) : '') + '</small>'),
                     $('<p/>').html(now));
+                if (canPause) {
+                    $d.append($('<p/>').append($('<button type="button" class="btn btn-default btn-xs eero-pause"/>')
+                        .attr({'data-mac': plain(c.mac), 'data-name': plain(c.name), 'data-paused': c.paused ? '1' : '0'})
+                        .html(c.paused ? '<i class="fa fa-play fa-fw"></i> {{ lang._('Resume internet') }}'
+                                       : '<i class="fa fa-pause fa-fw"></i> {{ lang._('Pause internet') }}')));
+                }
 
                 if (!page.history_since) {
                     $d.append($('<p class="text-muted"/>').text('{{ lang._('No history yet: it starts a minute after the first update from eero.') }}'));
@@ -634,6 +643,38 @@ POSSIBILITY OF SUCH DAMAGE.
                         });
                     });
                 }
+            });
+        });
+        /* pause a client's internet (ask first: it cuts the device off), or resume it */
+        $(document).on('click', '.eero-pause', function () {
+            const mac = String($(this).attr('data-mac'));
+            const resume = $(this).attr('data-paused') === '1';
+            const name = $('<div/>').text(plain($(this).attr('data-name'))).html();
+            function send() {
+                post('/api/eero/clients/pause', {mac: mac, paused: resume ? '0' : '1'}, function (failure) {
+                    if (failure) {
+                        BootstrapDialog.show({
+                            type: BootstrapDialog.TYPE_DANGER,
+                            title: resume ? '{{ lang._('Not resumed') }}' : '{{ lang._('Not paused') }}',
+                            message: $('<div/>').text(plain(failure)),
+                            buttons: [{label: '{{ lang._('Close') }}', action: dlg => dlg.close()}]
+                        });
+                    } else {
+                        load($('#maintabs li.active a').attr('href'));
+                    }
+                });
+            }
+            if (resume) {
+                send();
+                return;
+            }
+            BootstrapDialog.confirm({
+                title: '{{ lang._('Pause internet') }}',
+                message: name + ' {{ lang._('stays on the Wi-Fi but reaches nothing outside the network until it is resumed, here or in the eero app.') }}',
+                type: BootstrapDialog.TYPE_WARNING,
+                btnOKLabel: '{{ lang._('Pause') }}',
+                btnOKClass: 'btn-warning',
+                callback: function (yes) { if (yes) send(); }
             });
         });
         /* the waiting firmware update: its release notes (like core's changelog dialog), then Update now. Installing

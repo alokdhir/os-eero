@@ -23,20 +23,23 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""Change eero units, through configd. The only changes the plugin makes to eero:
+"""Change eero units and clients, through configd. The only changes the plugin makes to eero:
 
   units.py rename <unit id> <name> [user]   set the unit's location (the name the eero app shows)
   units.py reboot <unit id>|all [user]      reboot one unit, or every unit in the network
   units.py update [user]                    install the waiting firmware update (every unit restarts)
+  units.py pause <mac> on|off [user]        pause or resume a client's internet (it stays on the Wi-Fi)
 
 Always prints one JSON object ({"result": "ok"} or {"result": "failed", "message": ...}) and exits 0 with
 nothing on stderr, like login.py. One call to eero per request, with the session eerod uses. Each request is
 logged to syslog with the GUI user who made it (passed by the controller). After a rename the cached unit list
-gets the new name at once, so the page shows it before eerod's next poll.
+gets the new name at once, so the page shows it before eerod's next poll; after a pause, the cached client list
+says paused.
 """
 
 import json
 import os
+import re
 import sys
 import syslog
 import time
@@ -50,13 +53,14 @@ from lib.session import DIR, SessionStore      # noqa: E402
 from lib.store import Store                    # noqa: E402
 
 MAX_NAME = 40
+MAC = re.compile(r'^[0-9a-f]{2}(:[0-9a-f]{2}){5}$')
 
 
 def failed(message):
     return {'result': 'failed', 'message': message}
 
 
-def explain(e, refused):
+def explain(e, refused, gone='eero does not know this unit (any more).'):
     if isinstance(e, api.SessionInvalid):
         return 'Not signed in to eero. Sign in on the Settings tab and try again.'
     if isinstance(e, api.RateLimited):
@@ -64,7 +68,7 @@ def explain(e, refused):
     if isinstance(e, api.TransportError):
         return 'Could not reach eero. Check the router\'s internet connection and try again.'
     if isinstance(e, api.NotAvailable):
-        return 'eero does not know this unit (any more).'
+        return gone
     return '%s (%s).' % (refused, e.code)
 
 
@@ -175,6 +179,41 @@ def update(client, sessions, store, user='', log=syslog_line):
     return {'result': 'ok'}
 
 
+def _client(clients, mac):
+    return next((c for c in clients or [] if isinstance(c, dict) and (c.get('mac') or '').lower() == mac), None)
+
+
+def pause(client, sessions, store, mac, on, user='', log=syslog_line):
+    """Pause (on = 'on') or resume (on = 'off') a client's internet. It stays connected to its unit."""
+    mac = (mac or '').lower()
+    if not MAC.match(mac) or on not in ('on', 'off'):
+        return failed('Unknown client.')
+    paused = on == 'on'
+    known = _client(store.get('clients')[1], mac)
+    if known is None or not known.get('url'):
+        return failed('eero does not know this client.')
+    what = '"%s" (%s)' % (known.get('nickname') or known.get('display_name') or known.get('hostname') or mac, mac)
+    verb = 'pause' if paused else 'resume'
+    if not _signed_in(client, sessions):
+        return failed(explain(api.SessionInvalid('no session'), ''))
+    try:
+        answer = client.set_paused(known['url'], paused)
+    except api.EeroError as e:
+        log('%s of %s by %s failed: %s' % (verb, what, user or '?', e.code))
+        return failed(explain(e, 'eero refused to %s it' % verb, 'eero does not know this client (any more).'))
+    # eero answers with the client; if it says otherwise, the change did not take (as on the 2.2 API)
+    if isinstance(answer, dict) and isinstance(answer.get('paused'), bool) and answer['paused'] != paused:
+        log('%s of %s by %s: eero accepted it but did not change it' % (verb, what, user or '?'))
+        return failed('eero accepted the request but did not %s it. Try again, or use the eero app.' % verb)
+    log('%s %s by %s' % (what, 'paused' if paused else 'resumed', user or '?'))
+    fetched, clients = store.get('clients')         # read again: eerod may have saved a newer list meanwhile
+    known = _client(clients, mac)
+    if known is not None:
+        known['paused'] = paused
+        store.put('clients', clients, fetched or int(time.time()))
+    return {'result': 'ok', 'paused': paused}
+
+
 def main(argv):
     what = argv[1] if len(argv) > 1 else ''
     args = argv[2:] + ['', '', '']
@@ -191,6 +230,9 @@ def main(argv):
         elif what == 'update':
             with Store() as store:
                 result = update(client, SessionStore(), store, args[0])
+        elif what == 'pause':
+            with Store() as store:
+                result = pause(client, SessionStore(), store, args[0], args[1], args[2])
         else:
             result = failed('unknown action')
     except Exception as e:                          # never a traceback: configd would log it

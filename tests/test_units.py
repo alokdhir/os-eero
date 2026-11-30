@@ -38,6 +38,7 @@ class FakeClient:
         self.fail = fail
         self.token = None
         self.calls = []
+        self.answer = None
 
     def set_location(self, unit, name):
         self.calls.append((unit, name, self.token))
@@ -56,6 +57,13 @@ class FakeClient:
         if self.fail:
             raise self.fail
         return None
+
+    def set_paused(self, device, paused):
+        self.calls.append(("pause", device, paused, self.token))
+        if self.fail:
+            raise self.fail
+        return {"paused": paused} if self.answer is None else self.answer
+
 
 
 class TestRename(unittest.TestCase):
@@ -180,3 +188,56 @@ class TestRename(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPause(unittest.TestCase):
+    MAC = "02:00:00:00:03:01"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.sessions = SessionStore(os.path.join(self._tmp.name, "s"))
+        self.sessions.save("tok-1")
+        self.store = Store(os.path.join(self._tmp.name, "eero.db"))
+        self.store.put("clients", fixture_doc("devices")["data"], 1000)
+        self.logged = []
+
+    def tearDown(self):
+        self.store.close()
+        self._tmp.cleanup()
+
+    def pause(self, mac, on, client=None):
+        return units.pause(client or FakeClient(), self.sessions, self.store, mac, on, "admin", self.logged.append)
+
+    def cached(self):
+        return next(d for d in self.store.get("clients")[1] if d["mac"] == self.MAC)["paused"]
+
+    def test_pause_and_resume(self):
+        c = FakeClient()
+        self.assertEqual(self.pause(self.MAC.upper(), "on", c), {"result": "ok", "paused": True})
+        self.assertEqual(c.calls, [("pause", "/2.2/networks/1000001/devices/020000000301", True, "tok-1")])
+        self.assertTrue(self.cached())
+        self.assertEqual(self.pause(self.MAC, "off", c), {"result": "ok", "paused": False})
+        self.assertFalse(self.cached())
+        self.assertEqual(len(self.logged), 2)
+        self.assertTrue(self.logged[0].endswith("(%s) paused by admin" % self.MAC), self.logged[0])
+
+    def test_refused_before_calling_eero(self):
+        c = FakeClient()
+        for mac, on in (("02:00:00:00:09:99", "on"), ("not-a-mac", "on"), (self.MAC, "maybe")):
+            self.assertEqual(self.pause(mac, on, c)["result"], "failed", (mac, on))
+        self.sessions.clear()
+        self.assertIn("Sign in", self.pause(self.MAC, "on", c)["message"])
+        self.assertEqual(c.calls, [])
+
+    def test_eero_keeps_nothing(self):
+        c = FakeClient()
+        c.answer = {"paused": False}            # what the 2.2 API does: 200, unchanged
+        r = self.pause(self.MAC, "on", c)
+        self.assertIn("did not pause", r["message"])
+        self.assertFalse(self.cached())
+
+    def test_eero_errors_leave_the_cache(self):
+        r = self.pause(self.MAC, "on", FakeClient(api.NotAvailable("not available", 404)))
+        self.assertIn("does not know this client", r["message"])
+        self.assertFalse(self.cached())
+
