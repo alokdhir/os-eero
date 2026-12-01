@@ -65,7 +65,6 @@ class FakeClient:
         return {"paused": paused} if self.answer is None else self.answer
 
 
-
 class TestRename(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -186,10 +185,6 @@ class TestRename(unittest.TestCase):
         self.assertIsNone(self.store.state().get("update_requested"))              # a failed request can be tried again
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestPause(unittest.TestCase):
     MAC = "02:00:00:00:03:01"
 
@@ -241,3 +236,6 @@ class TestPause(unittest.TestCase):
         self.assertIn("does not know this client", r["message"])
         self.assertFalse(self.cached())
 
+
+if __name__ == "__main__":
+    unittest.main()

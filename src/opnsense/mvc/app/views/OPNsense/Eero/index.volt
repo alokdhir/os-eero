@@ -25,6 +25,9 @@ POSSIBILITY OF SUCH DAMAGE.
 #}
 
 <style>
+    /* spread() makes the columns fill the grid exactly; Tabulator's min-width: 100% on this layout's table counts
+       the vertical scrollbar in Safari, leaving the table that much wider than the grid (a needless sideways scroll) */
+    .tabulator[tabulator-layout=fitDataFill] .tabulator-tableholder .tabulator-table { min-width: 0; }
     .eero-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; vertical-align: middle; }
     .eero-bars i { display: block; width: 4px; background: currentColor; border-radius: 1px; }
     .eero-bars i.off { opacity: 0.2; }
@@ -228,9 +231,48 @@ POSSIBILITY OF SUCH DAMAGE.
                     rowCount: [-1, 25, 50],
                     requestHandler: function (request) { return Object.assign(request, extra ? extra() : {}); },
                     formatters: formatters
+                },
+                /* columns as wide as their content (core's default gives every column an equal share), measured again
+                   on every load; spread() shares out the rest. None starts wider than 300 px: a longer name wraps
+                   (core's responsive cells wrap), as in a plain table */
+                tabulatorOptions: {layout: 'fitDataFill', layoutColumnsOnNewData: true, columnDefaults: {maxInitialWidth: 300}}
+            });
+            const table = $('#' + id).data('UIBootgrid').getTable();
+            /* again whenever the grid's own width changes: the window, a tab shown, or a vertical scrollbar
+               coming or going (that happens after the render, and would leave it 15 px too wide) */
+            let watching = false;
+            table.on('renderComplete', () => {
+                spread(table);
+                const holder = table.element.querySelector('.tabulator-tableholder');
+                if (!watching && holder) {
+                    new ResizeObserver(() => spread(table)).observe(holder);
+                    watching = true;
                 }
             });
             clearable(id);
+        }
+        /* the width left over after the columns fit their content is shared out in proportion to each column's
+           content width, as a plain HTML table does, instead of left empty; shrinks back (never below the content)
+           when the window narrows */
+        function spread(table) {
+            const holder = table.element.querySelector('.tabulator-tableholder');
+            const cols = table.getColumns().filter(c => c.isVisible());
+            if (!holder || !holder.clientWidth || !cols.length) return;                  /* hidden: done when shown */
+            cols.forEach(c => { if (c.getWidth() !== c.eeroGrown) c.eeroBase = c.getWidth(); });   /* laid out afresh */
+            const base = cols.reduce((sum, c) => sum + c.eeroBase, 0);
+            if (base <= 0) return;
+            /* the table comes out a little wider than its columns (1 px in Safari: a border or rounding); measured, so
+               the columns leave that much room and nothing scrolls sideways */
+            const tbl = holder.querySelector('.tabulator-table');
+            const extra = tbl ? Math.max(0, tbl.offsetWidth - cols.reduce((sum, c) => sum + c.getWidth(), 0)) : 0;
+            const room = holder.clientWidth - extra;
+            const spare = Math.max(0, room - base);
+            const wants = cols.map(c => c.eeroBase + Math.floor(spare * c.eeroBase / base));
+            wants[0] += base + spare - wants.reduce((sum, w) => sum + w, 0);       /* rounding leftovers: the first column */
+            cols.forEach((c, i) => {
+                if (Math.abs(wants[i] - c.getWidth()) > 1) c.setWidth(wants[i]);
+                c.eeroGrown = c.getWidth();         /* what it is now, so a 1 px miss isn't taken for a fresh layout */
+            });
         }
         let clientsShow = '';
         let hours = 24;
@@ -625,7 +667,7 @@ POSSIBILITY OF SUCH DAMAGE.
             const all = id === 'all';
             const message = all
                 ? '{{ lang._('Every eero unit restarts. Wi-Fi is down everywhere, and anything plugged into an eero loses its connection, for about 3 minutes.') }}'
-                : $('<div/>').text(plain($(this).attr('data-name'))).html() + ' {{ lang._('restarts and is gone for a few minutes. Its Wi-Fi clients move to another unit if they can reach one; the rest, and anything plugged into it, lose their connection until it is back.') }}';
+                : $('<div/>').text($(this).attr('data-name')).html() + ' {{ lang._('restarts and is gone for a few minutes. Its Wi-Fi clients move to another unit if they can reach one; the rest, and anything plugged into it, lose their connection until it is back.') }}';
             BootstrapDialog.confirm({
                 title: all ? '{{ lang._('Reboot all units') }}' : '{{ lang._('Reboot this unit') }}',
                 message: message,
@@ -649,7 +691,7 @@ POSSIBILITY OF SUCH DAMAGE.
         $(document).on('click', '.eero-pause', function () {
             const mac = String($(this).attr('data-mac'));
             const resume = $(this).attr('data-paused') === '1';
-            const name = $('<div/>').text(plain($(this).attr('data-name'))).html();
+            const name = $('<div/>').text($(this).attr('data-name')).html();     /* set with .attr(plain()): decoded already */
             function send() {
                 post('/api/eero/clients/pause', {mac: mac, paused: resume ? '0' : '1'}, function (failure) {
                     if (failure) {
@@ -763,11 +805,11 @@ POSSIBILITY OF SUCH DAMAGE.
                 <th data-column-id="id" data-identifier="true" data-visible="false">ID</th>
                 <th data-column-id="name" data-formatter="unit">{{ lang._('Name') }}</th>
                 <th data-column-id="model" data-formatter="text">{{ lang._('Model') }}</th>
-                <th data-column-id="ip" data-formatter="text" data-width="10em">{{ lang._('Address') }}</th>
+                <th data-column-id="ip" data-formatter="text">{{ lang._('Address') }}</th>
                 <th data-column-id="backhaul" data-formatter="text">{{ lang._('Backhaul') }}</th>
-                <th data-column-id="mesh" data-formatter="bars" data-min-width="60" data-max-width="80">{{ lang._('Mesh') }}</th>
-                <th data-column-id="clients" data-type="numeric" data-min-width="60" data-max-width="80">{{ lang._('Clients') }}</th>
-                <th data-column-id="uptime" data-formatter="uptime" data-min-width="70" data-max-width="100">{{ lang._('Up for') }}</th>
+                <th data-column-id="mesh" data-formatter="bars">{{ lang._('Mesh') }}</th>
+                <th data-column-id="clients" data-type="numeric">{{ lang._('Clients') }}</th>
+                <th data-column-id="uptime" data-formatter="uptime">{{ lang._('Up for') }}</th>
                 <th data-column-id="firmware" data-formatter="text" data-visible="false">{{ lang._('Firmware') }}</th>
             </tr></thead>
             <tbody></tbody>
@@ -793,13 +835,13 @@ POSSIBILITY OF SUCH DAMAGE.
                 <th data-column-id="mac" data-identifier="true" data-visible="false" data-formatter="text">{{ lang._('MAC address') }}</th>
                 <th data-column-id="name" data-formatter="client">{{ lang._('Name') }}</th>
                 <th data-column-id="unit" data-formatter="text">{{ lang._('Unit') }}</th>
-                <th data-column-id="band" data-formatter="text" data-min-width="90" data-max-width="130">{{ lang._('Band') }}</th>
-                <th data-column-id="signal" data-formatter="signal" data-min-width="80" data-max-width="110">{{ lang._('Signal') }}</th>
-                <th data-column-id="quality" data-formatter="bars" data-min-width="60" data-max-width="80">{{ lang._('Quality') }}</th>
-                <th data-column-id="ip" data-formatter="address" data-width="10em">{{ lang._('Address') }}</th>
+                <th data-column-id="band" data-formatter="text">{{ lang._('Band') }}</th>
+                <th data-column-id="signal" data-formatter="signal">{{ lang._('Signal') }}</th>
+                <th data-column-id="quality" data-formatter="bars">{{ lang._('Quality') }}</th>
+                <th data-column-id="ip" data-formatter="address">{{ lang._('Address') }}</th>
                 <th data-column-id="type" data-formatter="text">{{ lang._('Type') }}</th>
                 <th data-column-id="maker" data-formatter="text" data-visible="false">{{ lang._('Maker') }}</th>
-                <th data-column-id="last_seen" data-formatter="seen" data-width="9em">{{ lang._('Last seen') }}</th>
+                <th data-column-id="last_seen" data-formatter="seen">{{ lang._('Last seen') }}</th>
             </tr></thead>
             <tbody></tbody>
         </table>
@@ -808,10 +850,10 @@ POSSIBILITY OF SUCH DAMAGE.
             <table id="grid_moves" class="table table-condensed table-hover table-striped table-responsive">
                 <thead><tr>
                     <th data-column-id="id" data-identifier="true" data-visible="false">ID</th>
-                    <th data-column-id="ts" data-formatter="when" data-width="10em">{{ lang._('When') }}</th>
+                    <th data-column-id="ts" data-formatter="when">{{ lang._('When') }}</th>
                     <th data-column-id="name" data-formatter="client">{{ lang._('Client') }}</th>
                     <th data-column-id="to_unit" data-formatter="move" data-sortable="false">{{ lang._('Moved') }}</th>
-                    <th data-column-id="band_to" data-formatter="bands" data-sortable="false" data-width="10em">{{ lang._('Band') }}</th>
+                    <th data-column-id="band_to" data-formatter="bands" data-sortable="false">{{ lang._('Band') }}</th>
                     <th data-column-id="type" data-formatter="text" data-visible="false">{{ lang._('Type') }}</th>
                 </tr></thead>
                 <tbody></tbody>
