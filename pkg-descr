@@ -19,6 +19,20 @@ makers.
 Plugin Changelog
 ================
 
+1.3
+
+* The guest network: turn it on or off, rename it and give it a new password
+  from its own section of the Settings tab, saved to eero at once, under a new
+  privilege (eero: guest network)
+* Show password and QR code: the guest password with a code phones join by
+  camera, Copy, and a card to print for visitors. The password is asked of eero
+  each time, never stored, and only the request is logged
+* The Overview shows the guest network and the guests on it now; the Clients tab
+  marks guests
+* Pause or resume a client's internet from its page (eero: pause clients)
+* Grid columns size to their content
+* The Settings tab's first section is headed General
+
 1.2
 
 * A waiting firmware update's version (Overview) opens eero's release notes for
