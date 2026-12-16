@@ -70,8 +70,8 @@ those now), `/profiles` (150 KB, parental controls), `/diagnostics` (only `{stat
 ## What we change
 
 The only changes the plugin makes (decided 2026-10-15; installing updates added 2026-10-31, pausing clients
-2026-11-30): renaming and rebooting units, installing the firmware update eero has waiting, pausing a
-client's internet.
+2026-11-30, the guest network 2026-12-16): renaming and rebooting units, installing the firmware update eero
+has waiting, pausing a client's internet, and the guest network's on/off, name and password.
 
 Moving a client to another unit: no way found (2026-11-30). eero has no call to put a client on a unit, and
 neither pausing nor blocking makes it reconnect (below). Rebooting its unit does, but moves every client on it,
@@ -85,6 +85,9 @@ and they still choose where to go.
 | `PUT /2.3/networks/<id>/devices/<mac>` (the client's `url`, on 2.3) | JSON `{"paused": true\|false}` | Pause or resume a client's internet. From eero-api's `pause_device`, verified there on 2.3; on 2.2 eero answers 200 and keeps nothing, so the plugin checks `paused` in the answer. A paused client stays connected to its unit: verified 2026-11-30, pause then resume 7 s later left a client on the same unit |
 | `POST /2.2/networks/<id>/blacklist` (the network's `resources.device_blacklist`) | form `mac=<aa:bb:…>` | Block a client (eero-api's `add_to_blacklist`). Not used by the plugin. Tried 2026-11-30 on a 2.4 GHz client, bridge mode: accepted, the client read `blacklisted: true` but stayed `connected` on the same unit, and was active mid-block, for 90 s |
 | `DELETE <blacklist>/<mac without colons>` | none | Unblock. Accepted 2026-11-30 |
+| `PUT <network>/guestnetwork` (the network's `guest_network.url`) | form `enabled=true\|false` and/or `name=<Wi-Fi name>` | Turn the guest network on or off, rename it. Verified 2026-12-16 (bridge mode): the next GET had the new values; turning it on took effect on every unit within seconds |
+| `PUT <network>/guestnetwork/password` (`guest_network.resources.password`) | form `password=<8-63 chars>` | Set the guest password. Verified 2026-12-16: the next GET of `guestnetwork` had it. A GET on this path is a 404: the password reads back as `password` in `GET <network>/guestnetwork` (and in the network document's `guest_network`) |
+| `GET <network>/guestnetwork` | none | `{url, name, enabled, password, resources}`. The plugin's one read that keeps a secret: only for *Show password*, never cached or logged |
 | `POST <network>/updates` (the network's `resources.updates`) | JSON `""` | Install the waiting update on every unit. From eero-api's `apply_update` (marked unverified there). Only sent when the network's `updates` has `has_update` and `can_update_now` and no `update_status` |
 
 Installing an update (first done from the plugin 2026-10-31, 10 units, 7.17.2 to 7.17.3): eero accepted
@@ -106,7 +109,12 @@ cache:
 - `/thread`: `master_key`, `commissioning_credential`, `xpan_id`, `pan_id`
 
 The client strips a fixed list of keys; anything new that looks like a secret should be added to
-that list.
+that list. The one exception is `Client.guest_password()`, which returns the guest password for a user
+who asks to see it.
+
+Guest clients appear in `<network>/devices` with `is_guest: true` (no IP: eero NATs them in bridge
+mode). In bridge mode they can't reach the main network (checked 2026-12-16 from a phone on the guest
+network: the router and a LAN switch timed out).
 
 ## Fields
 

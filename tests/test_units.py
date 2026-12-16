@@ -22,6 +22,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+import json
 import os
 import tempfile
 import unittest
@@ -34,8 +35,9 @@ from lib.store import Store
 
 
 class FakeClient:
-    def __init__(self, fail=None):
+    def __init__(self, fail=None, fail_on=None):
         self.fail = fail
+        self.fail_on = fail_on
         self.token = None
         self.calls = []
         self.answer = None
@@ -57,6 +59,24 @@ class FakeClient:
         if self.fail:
             raise self.fail
         return None
+
+    def set_guest(self, guest, enabled=None, name=None):
+        self.calls.append(("guest", guest, enabled, name, self.token))
+        if self.fail and (self.fail_on is None or self.fail_on == ("enabled" if enabled is not None else "name")):
+            raise self.fail
+        return {}
+
+    def set_guest_password(self, guest, password):
+        self.calls.append(("guestpw", guest, password, self.token))
+        if self.fail and self.fail_on in (None, "password"):
+            raise self.fail
+        return {}
+
+    def guest_password(self, guest):
+        self.calls.append(("showpw", guest, self.token))
+        if self.fail:
+            raise self.fail
+        return "SECRET-guest-password"
 
     def set_paused(self, device, paused):
         self.calls.append(("pause", device, paused, self.token))
@@ -235,6 +255,83 @@ class TestPause(unittest.TestCase):
         r = self.pause(self.MAC, "on", FakeClient(api.NotAvailable("not available", 404)))
         self.assertIn("does not know this client", r["message"])
         self.assertFalse(self.cached())
+
+
+class TestGuest(unittest.TestCase):
+    G = "/2.2/networks/1000001/guestnetwork"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.sessions = SessionStore(os.path.join(self._tmp.name, "s"))
+        self.sessions.save("tok-1")
+        self.store = Store(os.path.join(self._tmp.name, "eero.db"))
+        # as eerod caches it: passwords stripped. Guest network on, "Example Guest"
+        self.store.put("network", api.strip_secrets(fixture_doc("network")["data"]), 1000)
+        self.logged = []
+
+    def tearDown(self):
+        self.store.close()
+        self._tmp.cleanup()
+
+    def guest(self, on, name, password="", client=None):
+        return units.guest(client or FakeClient(), self.sessions, self.store, on, name, password, "admin", self.logged.append)
+
+    def cached(self):
+        g = self.store.get("network")[1]["guest_network"]
+        return g["enabled"], g["name"]
+
+    def test_nothing_changed_no_call(self):
+        c = FakeClient()
+        self.assertEqual(self.guest("on", " Example Guest ", "", c), {"result": "ok", "changed": False})
+        self.assertEqual((c.calls, self.logged), ([], []))
+
+    def test_turn_on_goes_last(self):
+        net = fixture_doc("network")["data"]
+        net["guest_network"]["enabled"] = False
+        self.store.put("network", net, 1000)
+        c = FakeClient()
+        self.assertEqual(self.guest("on", "Our Guest", "12345678", c), {"result": "ok", "changed": True})
+        self.assertEqual([x[0] for x in c.calls], ["guest", "guestpw", "guest"])
+        self.assertEqual(c.calls[0], ("guest", self.G, None, "Our Guest", "tok-1"))
+        self.assertEqual(c.calls[2], ("guest", self.G, True, None, "tok-1"))
+        self.assertEqual(self.cached(), (True, "Our Guest"))
+        self.assertEqual(self.logged, ['guest network "Example Guest" renamed "Our Guest", password changed, turned on by admin'])
+        self.assertNotIn("12345678", self.logged[0])
+
+    def test_turn_off_goes_first(self):
+        c = FakeClient()
+        self.guest("off", "Our Guest", "", c)
+        self.assertEqual([(x[0], x[2]) for x in c.calls], [("guest", False), ("guest", None)])
+        self.assertEqual(self.cached(), (False, "Our Guest"))
+
+    def test_refused_before_calling_eero(self):
+        c = FakeClient()
+        for on, name, pw in (("maybe", "x", ""), ("on", "", ""), ("on", "x" * 33, ""), ("on", "é" * 17, ""),
+                             ("on", "a\x01b", ""), ("on", "Ok", "short"), ("on", "Ok", "x" * 64), ("on", "Ok", "pässword1")):
+            self.assertEqual(self.guest(on, name, pw, c)["result"], "failed", (on, name, pw))
+        self.sessions.clear()
+        self.assertIn("Sign in", self.guest("off", "Example Guest", "", c)["message"])
+        self.assertEqual(c.calls, [])
+        self.store.put("network", {"url": "/2.2/networks/1000001"}, 1000)       # no guest network known
+        self.assertIn("No eero network", self.guest("on", "Ok", "", c)["message"])
+
+    def test_partial_failure_says_what_was_done(self):
+        c = FakeClient(api.LoginFailed("error.bad"), fail_on="password")
+        r = self.guest("on", "Our Guest", "12345678", c)
+        self.assertEqual(r["result"], "failed")
+        self.assertIn("Done: renamed \"Our Guest\". Then: eero refused the change (error.bad).", r["message"])
+        self.assertEqual(self.cached(), (True, "Our Guest"))                    # the rename stands
+        self.assertEqual(self.logged, ['guest network "Example Guest" by admin: password changed failed: error.bad'])
+
+    def test_show_password(self):
+        c = FakeClient()
+        self.assertEqual(units.guest_password(c, self.sessions, self.store, "admin", self.logged.append),
+                         {"result": "ok", "password": "SECRET-guest-password", "name": "Example Guest"})
+        self.assertEqual(c.calls, [("showpw", self.G, "tok-1")])
+        self.assertEqual(self.logged, ['guest network "Example Guest" password shown to admin'])
+        self.assertNotIn("SECRET", json.dumps(self.store.get("network")[1]))      # never cached
+        r = units.guest_password(FakeClient(api.RateLimited("rate")), self.sessions, self.store, "admin", self.logged.append)
+        self.assertIn("limiting", r["message"])
 
 
 if __name__ == "__main__":

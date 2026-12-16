@@ -29,9 +29,14 @@
   units.py reboot <unit id>|all [user]      reboot one unit, or every unit in the network
   units.py update [user]                    install the waiting firmware update (every unit restarts)
   units.py pause <mac> on|off [user]        pause or resume a client's internet (it stays on the Wi-Fi)
+  units.py guest on|off <name> <password> [user]
+                                            the guest network: on or off, its Wi-Fi name, its password (empty:
+                                            keep it). Only what differs from the cache is sent; the name and
+                                            password go before turning it on
+  units.py guestpassword [user]             the guest network's password, for the page to show (never cached)
 
 Always prints one JSON object ({"result": "ok"} or {"result": "failed", "message": ...}) and exits 0 with
-nothing on stderr, like login.py. One call to eero per request, with the session eerod uses. Each request is
+nothing on stderr, like login.py. One call to eero per change, with the session eerod uses. Each request is
 logged to syslog with the GUI user who made it (passed by the controller). After a rename the cached unit list
 gets the new name at once, so the page shows it before eerod's next poll; after a pause, the cached client list
 says paused.
@@ -214,9 +219,107 @@ def pause(client, sessions, store, mac, on, user='', log=syslog_line):
     return {'result': 'ok', 'paused': paused}
 
 
+MAX_SSID = 32          # bytes (802.11)
+
+
+def guest_name_ok(name):
+    return bool(name) and len(name.encode('utf-8')) <= MAX_SSID and readable(name) is not None
+
+
+def guest_password_ok(password):
+    """A WPA passphrase: 8 to 63 printable ASCII characters."""
+    return 8 <= len(password) <= 63 and all(' ' <= ch <= '~' for ch in password)
+
+
+def _guest(store):
+    """(fetched, network doc, its guest_network) from the cache, or Nones."""
+    fetched, net = store.get('network')
+    g = net.get('guest_network') if isinstance(net, dict) else None
+    return (fetched, net, g) if isinstance(g, dict) and g.get('url') else (None, None, None)
+
+
+def guest(client, sessions, store, on, name, password, user='', log=syslog_line):
+    """Set the guest network: on ('on') or off ('off'), its Wi-Fi name, and its password (empty: keep it). Only what
+    differs from the cached network goes to eero, one call each. Turning it on goes last, so it never comes up with
+    the old name or password; turning it off goes first. If a call fails, the ones before it stand: the message says
+    which."""
+    name = (name or '').strip()
+    password = password or ''
+    if on not in ('on', 'off'):
+        return failed('Unknown setting.')
+    if not guest_name_ok(name):
+        return failed('Enter a Wi-Fi name of 1 to %d characters.' % MAX_SSID)
+    if password and not guest_password_ok(password):
+        return failed('The password must be 8 to 63 characters: letters, digits, spaces and punctuation, no accents.')
+    _, net, g = _guest(store)
+    if g is None:
+        return failed('No eero network yet. Sign in on the Settings tab first.')
+    want = on == 'on'
+    steps = []                                  # (what it did, call)
+    if not want and g.get('enabled'):
+        steps.append(('turned off', lambda: client.set_guest(g['url'], enabled=False)))
+    if name != g.get('name'):
+        steps.append(('renamed "%s"' % name, lambda: client.set_guest(g['url'], name=name)))
+    if password:
+        steps.append(('password changed', lambda: client.set_guest_password(g['url'], password)))
+    if want and not g.get('enabled'):
+        steps.append(('turned on', lambda: client.set_guest(g['url'], enabled=True)))
+    if not steps:
+        return {'result': 'ok', 'changed': False}
+    if not _signed_in(client, sessions):
+        return failed(explain(api.SessionInvalid('no session'), ''))
+    label = 'guest network "%s"' % (g.get('name') or '?')
+    done = []
+    for what, call in steps:
+        try:
+            call()
+        except api.EeroError as e:
+            log('%s by %s: %s failed: %s' % (label, user or '?', what.split(' "')[0], e.code))
+            message = explain(e, 'eero refused the change', 'eero does not know this guest network (any more).')
+            if done:
+                message = 'Done: %s. Then: %s' % (', '.join(done), message)
+            _patch_guest(store, done, name, want)
+            return failed(message)
+        done.append(what)
+    log('%s %s by %s' % (label, ', '.join(done), user or '?'))
+    _patch_guest(store, done, name, want)
+    return {'result': 'ok', 'changed': True}
+
+
+def _patch_guest(store, done, name, want):
+    """The cached network says what eero now has (eerod's next poll replaces it anyway); read again, as eerod may
+    have saved a newer one meanwhile."""
+    fetched, net, g = _guest(store)
+    if g is None or not done:
+        return
+    for what in done:
+        if what.startswith('renamed'):
+            g['name'] = name
+        elif what in ('turned on', 'turned off'):
+            g['enabled'] = want
+    store.put('network', net, fetched or int(time.time()))
+
+
+def guest_password(client, sessions, store, user='', log=syslog_line):
+    """The guest network's password, asked of eero for a user who wants to see it (or its QR code). Never cached;
+    logged as shown, without the password."""
+    _, net, g = _guest(store)
+    if g is None:
+        return failed('No eero network yet. Sign in on the Settings tab first.')
+    if not _signed_in(client, sessions):
+        return failed(explain(api.SessionInvalid('no session'), ''))
+    try:
+        password = client.guest_password(g['url'])
+    except api.EeroError as e:
+        log('guest network password for %s failed: %s' % (user or '?', e.code))
+        return failed(explain(e, 'eero refused', 'eero does not know this guest network (any more).'))
+    log('guest network "%s" password shown to %s' % (g.get('name') or '?', user or '?'))
+    return {'result': 'ok', 'password': password, 'name': g.get('name') or ''}
+
+
 def main(argv):
     what = argv[1] if len(argv) > 1 else ''
-    args = argv[2:] + ['', '', '']
+    args = argv[2:] + [''] * 4
     transport = None
     try:
         transport = api.RequestsTransport()
@@ -233,6 +336,12 @@ def main(argv):
         elif what == 'pause':
             with Store() as store:
                 result = pause(client, SessionStore(), store, args[0], args[1], args[2])
+        elif what == 'guest':
+            with Store() as store:
+                result = guest(client, SessionStore(), store, args[0], args[1], args[2], args[3])
+        elif what == 'guestpassword':
+            with Store() as store:
+                result = guest_password(client, SessionStore(), store, args[0])
         else:
             result = failed('unknown action')
     except Exception as e:                          # never a traceback: configd would log it

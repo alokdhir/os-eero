@@ -30,6 +30,16 @@ namespace OPNsense\Eero;
 
 class IndexController extends \OPNsense\Base\IndexController
 {
+    /** core's QR code library (as System > Access > Users loads it), for the guest network's Wi-Fi QR code */
+    protected function templateJSIncludes()
+    {
+        $result = parent::templateJSIncludes();
+        $result[] = '/ui/js/qrcode.js';
+        $result[] = '/ui/js/qrcode_UTF8.js';
+        $result[] = '/ui/js/jquery.qrcode.js';
+        return $result;
+    }
+
     /**
      * One page with tabs: Units, Clients, Overview, Settings, under Reporting > Eero.
      */
@@ -40,11 +50,13 @@ class IndexController extends \OPNsense\Base\IndexController
         $keep = max(1, min(90, (int)(string)(new \OPNsense\Eero\Eero())->general->history_days));
         $periods = array_values(array_unique(array_merge(array_filter([1, 7, 30], fn($d) => $d < $keep), [$keep])));
         $this->view->periods = $periods;
-        /* the rename pencil, the reboot and pause buttons and the Settings tab only for users with those privileges */
+        /* the rename pencil, the reboot and pause buttons, the guest network's Edit and Show password, and the Settings
+           tab only for users with those privileges */
         $acl = new \OPNsense\Core\ACL();
         $this->view->canRename = $acl->isPageAccessible($this->getUserName(), '/api/eero/units/rename');
         $this->view->canReboot = $acl->isPageAccessible($this->getUserName(), '/api/eero/units/reboot');
         $this->view->canPause = $acl->isPageAccessible($this->getUserName(), '/api/eero/clients/pause');
+        $this->view->canGuest = $acl->isPageAccessible($this->getUserName(), '/api/eero/guest/set');
         $this->view->canSettings = $acl->isPageAccessible($this->getUserName(), '/api/eero/settings/set');
         $this->view->pick('OPNsense/Eero/index');
     }

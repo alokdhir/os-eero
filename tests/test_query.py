@@ -167,7 +167,7 @@ class TestTabs(unittest.TestCase):
                                fixture_doc("eeros")["data"])
         flat = {label: value for g in groups for label, value in g["rows"]}
         self.assertTrue(flat["Mode"].startswith("Bridge"))
-        self.assertEqual(flat["Guest network"], "Example Guest (on)")
+        self.assertEqual((flat["Guest network"], flat["Wi-Fi name"], flat["Guests connected now"]), ("On", "Example Guest", "0"))
         self.assertEqual(flat["Thread"], "Off")
         self.assertEqual(flat["Primary unit"], "Hallway")
         self.assertEqual(flat["Preferred update hour"], "03:00")
@@ -223,8 +223,26 @@ class TestTabs(unittest.TestCase):
     def test_network_guest_without_name(self):
         net = fixture_doc("network")["data"]
         net["guest_network"].pop("name")
-        flat = {label: value for g in query.network(net) for label, value in g["rows"]}
-        self.assertEqual(flat["Guest network"], "unnamed (on)")
+        groups = {g["title"]: g for g in query.network(net)}
+        self.assertEqual(dict(groups["Guest network"]["rows"]), {"Guest network": "On", "Guests connected now": "0"})
+        self.assertEqual(groups["Guest network"]["guest"]["name"], "")
+
+    def test_network_guests(self):
+        """The guest network's group: its state for the page, and the Wi-Fi clients on it now."""
+        net, devices = fixture_doc("network")["data"], fixture_doc("devices")["data"]
+        wifi = [d for d in devices if d.get("wireless") and d.get("connected")]
+        wifi[0]["is_guest"] = True
+        group = {g["title"]: g for g in query.network(net, cdocs=devices)}["Guest network"]
+        self.assertEqual(dict(group["rows"])["Guests connected now"], "1")
+        self.assertEqual(group["guest"]["enabled"], True)
+        self.assertEqual([c["mac"] for c in group["guest"]["guests"]], [wifi[0]["mac"].lower()])
+        self.assertNotIn("SECRET", json.dumps(group))
+        self.assertEqual([r["guest"] for r in query.clients(devices) if r["mac"] == wifi[0]["mac"].lower()], [True])
+        net["guest_network"]["enabled"] = False
+        group = {g["title"]: g for g in query.network(net, cdocs=devices)}["Guest network"]
+        self.assertEqual((dict(group["rows"])["Guest network"], group["guest"]["enabled"]), ("Off", False))
+        del net["guest_network"]
+        self.assertNotIn("Guest network", [g["title"] for g in query.network(net)])
 
 
 

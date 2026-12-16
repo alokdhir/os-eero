@@ -1,5 +1,10 @@
 <form>
     <field>
+        <type>header</type>
+        <label>General</label>
+        <static>true</static>
+    </field>
+    <field>
         <id>eero.general.enabled</id>
         <label>Enable</label>
         <type>checkbox</type>

@@ -295,6 +295,38 @@ class Client:
             raise ValueError('not an eero device path')
         return strip_secrets(self._request('PUT', DEVICE_WRITES + path[len(VERSION):], json_body={'paused': bool(paused)}))
 
+    # --- the guest network (the network's guest_network.url, <network url>/guestnetwork)
+
+    @staticmethod
+    def _guest_path(guest):
+        path = path_of(guest)
+        if not path.startswith(VERSION + '/networks/') or not path.endswith('/guestnetwork'):
+            raise ValueError('not an eero guest network path')
+        return path
+
+    def set_guest(self, guest, enabled=None, name=None):
+        """Turn the guest network on or off and/or rename it (its Wi-Fi name). Only the fields given are sent."""
+        form = {}
+        if enabled is not None:
+            form['enabled'] = 'true' if enabled else 'false'
+        if name is not None:
+            form['name'] = name
+        if not form:
+            raise ValueError('nothing to change')
+        return strip_secrets(self._request('PUT', self._guest_path(guest), form=form))
+
+    def set_guest_password(self, guest, password):
+        """Set the guest network's Wi-Fi password. It has a path of its own (guestnetwork/password), which only
+        takes a PUT: a GET there is a 404."""
+        return strip_secrets(self._request('PUT', self._guest_path(guest) + '/password', form={'password': password}))
+
+    def guest_password(self, guest):
+        """The guest network's Wi-Fi password: the one read that keeps a secret, for a user who asks to see it.
+        The caller shows it and forgets it; it is never cached or logged."""
+        doc = self._request('GET', self._guest_path(guest))
+        password = doc.get('password') if isinstance(doc, dict) else None
+        return password if isinstance(password, str) else ''
+
     # --- release notes (not the API: a public file, fetched without the session)
 
     def release_notes(self, url):

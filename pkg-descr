@@ -3,9 +3,10 @@ eero unit (online, model, backhaul, mesh quality, clients, uptime) with a page
 for its clients, radios, ports and history; every Wi-Fi client (which unit it
 is on, band and channel, signal, connection quality) with its moves between
 units; and the network's settings and health, including which unit eero
-treats as primary, with a dashboard widget. Units can be renamed and rebooted
-and a waiting firmware update installed from the GUI; nothing else is changed
-at eero.
+treats as primary, with a dashboard widget. Units can be renamed and rebooted,
+a waiting firmware update installed, clients paused, and the guest network
+turned on or off, renamed and given a new password, with its password shown
+as a QR code to join; nothing else is changed at eero.
 
 A small service polls eero's cloud API (the one the eero app uses) at a
 gentle, rate-limited pace and keeps the results in SQLite; the GUI only

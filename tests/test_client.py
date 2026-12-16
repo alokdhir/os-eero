@@ -272,6 +272,28 @@ class TestLogin(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Client(FakeTransport({}), TOKEN).set_paused(bad, True)
 
+    def test_guest_network(self):
+        g = NET + "/guestnetwork"
+        answer = Response(200, {}, b'{"meta": {"code": 200}, "data": {"name": "Example Guest", "enabled": true, "password": "SECRET"}}')
+        t = FakeTransport({("PUT", g): [answer, answer], ("PUT", g + "/password"): [Response(200, {}, b'{"meta": {"code": 200}}')],
+                           ("GET", g): [answer]})
+        c = Client(t, TOKEN)
+        self.assertEqual(c.set_guest(g, enabled=True), {"name": "Example Guest", "enabled": True})      # stripped
+        self.assertEqual(t.calls[0]["form"], {"enabled": "true"})
+        c.set_guest(g, name="Our Guest")
+        self.assertEqual(t.calls[1]["form"], {"name": "Our Guest"})
+        c.set_guest_password(g, "12345678")
+        self.assertEqual((t.calls[2]["path"], t.calls[2]["form"]), (g + "/password", {"password": "12345678"}))
+        self.assertEqual(c.guest_password(g), "SECRET")                     # the one read that keeps it
+        with self.assertRaises(ValueError):
+            c.set_guest(g)                                                  # nothing to change
+        for bad in ("/2.2/eeros/2000001", NET, NET + "/guestnetwork/password", "/2.3/networks/1/guestnetwork"):
+            with self.assertRaises(ValueError):
+                c.set_guest(bad, enabled=True)
+            with self.assertRaises(ValueError):
+                c.guest_password(bad)
+        self.assertEqual(len(t.calls), 4)
+
     def test_release_notes(self):
         url = client.NOTES + "eeroOS-release-notes/00000000-0000-0000-0000-000000000000/v9.9.9_en.json"
         t = FakeTransport({("GET", url): [ok("release_notes"), Response(404, {}, b""), Response(200, {}, b"[]")]})

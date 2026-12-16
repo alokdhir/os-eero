@@ -17,15 +17,19 @@ which unit it's on, and the network's settings.
   the time it spent on each unit and its moves between them, and pauses or resumes its internet;
   *Recent moves* lists the latest moves across all clients.
 - **Overview**: the eero network's settings and health, and which unit is primary: bridge or
-  router mode, DHCP and DNS, band steering, WPA3, guest network, firmware and updates, last speed
-  test. Reboot all units from here; a waiting firmware update's version opens eero's release notes,
-  with *Update now*.
+  router mode, DHCP and DNS, band steering, WPA3, firmware and updates, last speed test. Reboot all
+  units from here; a waiting firmware update's version opens eero's release notes, with *Update now*.
+- **Guest network**: the Overview tab shows whether it's on, its Wi-Fi name and the guests on it now
+  (marked *Guest* on the Clients tab too). Its own section on the Settings tab turns it on or off,
+  renames it and sets a new password, saved to eero at once; *Show password and QR code* asks eero for
+  the password and shows it with a code phones join by camera, and prints a card for the guest room.
 - **Dashboard widget**: status, units online and Wi-Fi clients.
 
 Looking is one privilege (*eero*). Settings and the eero account (*eero: settings and account*), renaming
-(*eero: rename units*), rebooting or updating (*eero: reboot and update units*) and pausing clients
-(*eero: pause clients*) each have their own, under System → Access → Users or Groups. Every change is
-logged with the user who asked.
+(*eero: rename units*), rebooting or updating (*eero: reboot and update units*), pausing clients
+(*eero: pause clients*) and the guest network (*eero: guest network*) each have their own, under
+System → Access → Users or Groups. Every change is logged with the user who asked, and so is every
+look at the guest password (never the password itself).
 
 ## Screenshots
 

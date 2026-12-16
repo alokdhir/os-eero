@@ -212,6 +212,7 @@ def clients(docs, include_all=False):
             'last_seen': d.get('last_active') or '',
             'private_mac': bool(d.get('is_private')),
             'paused': bool(d.get('paused')),            # internet paused (in the eero app or here)
+            'guest': bool(d.get('is_guest')),           # on the guest network
         })
     return rows
 
@@ -261,11 +262,12 @@ def release_notes(notes, running, waiting):
     return out
 
 
-def network(net, thread=None, speedtests=None, units=None, update_requested=None, now=None, notes=None):
+def network(net, thread=None, speedtests=None, units=None, update_requested=None, now=None, notes=None, cdocs=None):
     """The Overview tab: [{'title': ..., 'rows': [[label, value], ...]}, ...]; values are plain text. When eero
     has an update waiting, the Updates group has 'update': {'row': the index of the "Update available" row,
     'notes': release_notes(), 'install': true when it can be installed now and nobody asked for it in the
-    last half hour (units.py update)}."""
+    last half hour (units.py update)}. The Guest network group has 'guest': {'enabled', 'name', 'guests': the
+    Wi-Fi clients on it now, as clients() rows}, for the page's Edit and Show password."""
     if not isinstance(net, dict):
         return []
     health = net.get('health') or {}
@@ -279,6 +281,7 @@ def network(net, thread=None, speedtests=None, units=None, update_requested=None
     primary = (u for u in units or [] if isinstance(u, dict) and u.get('is_primary_node'))
     running = collections.Counter(u.get('os_version') for u in units or [] if isinstance(u, dict))
     running.pop(None, None)
+    guests = [r for r in clients(cdocs) if r['guest']]
     now = time.time() if now is None else now
     asked = update_requested if isinstance(update_requested, (int, float)) else None
     asked = asked if asked and now - asked < api.UPDATE_WAIT else None
@@ -305,10 +308,14 @@ def network(net, thread=None, speedtests=None, units=None, update_requested=None
             ('WPA3', _yes(net.get('wpa3'))),
             ('Wireless mode', net.get('wireless_mode')),
             ('Multi-link (MLO)', net.get('mlo_mode')),
-            ('Guest network', ('%s (on)' % (guest.get('name') or 'unnamed') if guest.get('enabled') else 'Off') if guest else None),
             ('Thread', ('%s, channel %s' % (thread.get('name'), thread.get('channel')) if thread.get('enabled')
                         else 'Off') if thread else _yes(net.get('thread'))),
             ('HomeKit', _yes((net.get('homekit') or {}).get('enabled'))),
+        ]),
+        ('Guest network', [
+            ('Guest network', ('On' if guest.get('enabled') else 'Off') if guest else None),
+            ('Wi-Fi name', guest.get('name')),
+            ('Guests connected now', sum(1 for r in guests) if guest else None),
         ]),
         ('Units and clients', [
             ('Primary unit', next((u.get('location') for u in primary), None)),
@@ -340,6 +347,10 @@ def network(net, thread=None, speedtests=None, units=None, update_requested=None
         rows = [[label, str(value)] for label, value in rows if value not in (None, '')]
         if rows:
             out.append({'title': title, 'rows': rows})
+    if guest.get('url'):
+        group = next((g for g in out if g['title'] == 'Guest network'), None)
+        if group is not None:
+            group['guest'] = {'enabled': bool(guest.get('enabled')), 'name': guest.get('name') or '', 'guests': guests}
     if updates.get('has_update'):
         group = next(g for g in out if g['title'] == 'Updates')
         group['update'] = {
@@ -607,7 +618,7 @@ def main(argv):
         result = clients(_cached('clients'), include_all=len(argv) > 2 and argv[2] == 'all')
     elif what == 'network':
         result = network(_cached('network'), _cached('thread'), _cached('speedtest'), _cached('units'),
-                         _state('update_requested'), notes=_cached('release_notes'))
+                         _state('update_requested'), notes=_cached('release_notes'), cdocs=_cached('clients'))
     elif what == 'client':
         result = client(argv[2] if len(argv) > 2 else '', hours_arg(argv[3] if len(argv) > 3 else 24))
     elif what == 'moves':

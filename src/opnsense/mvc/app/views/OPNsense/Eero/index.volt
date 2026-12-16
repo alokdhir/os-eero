@@ -40,6 +40,12 @@ POSSIBILITY OF SUCH DAMAGE.
     .eero-edit:hover { color: #337ab7; }
     .eero-detail-title { font-size: 24px; margin: 8px 0 4px; }
     .eero-detail-title small { display: block; margin-top: 6px; font-size: 13px; }
+    .eero-guest-card { text-align: center; }
+    .eero-guest-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #888; margin-top: 12px; }
+    .eero-guest-value { font-size: 22px; margin-top: 2px; word-break: break-all; }
+    .eero-guest-pw { font-family: Menlo, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; }
+    .eero-qr { margin: 18px 0 6px; }
+    .eero-qr img { image-rendering: pixelated; }
 </style>
 
 <script>
@@ -122,6 +128,8 @@ POSSIBILITY OF SUCH DAMAGE.
         const canReboot = {{ canReboot ? 'true' : 'false' }};
         const canSettings = {{ canSettings ? 'true' : 'false' }};
         const canPause = {{ canPause ? 'true' : 'false' }};
+        const canGuest = {{ canGuest ? 'true' : 'false' }};
+        const guestLabel = ' <span class="label label-info" title="{{ lang._('On the guest network') }}">{{ lang._('Guest') }}</span>';
         const pausedLabel = ' <span class="label label-warning" title="{{ lang._('Internet paused: it stays on the Wi-Fi, but reaches nothing outside the network') }}">{{ lang._('Paused') }}</span>';
         function renameButton(row) {
             return canRename ? '<i class="fa fa-pencil eero-edit" title="{{ lang._('Rename this unit') }}" data-id="' + esc(row.id)
@@ -155,7 +163,7 @@ POSSIBILITY OF SUCH DAMAGE.
                 const icon = /^[a-z0-9 -]+$/.test(row.icon || '') ? '<i class="' + row.icon + ' fa-fw text-muted"></i> ' : '<i class="fa fa-fw"></i> ';
                 const tip = row.mac + (row.private_mac ? ' {{ lang._('(private address)') }}' : '');
                 return icon + '<a href="#client=' + encodeURIComponent(plain(row.mac)) + '" title="' + esc(tip) + '">' + esc(row.name) + '</a>'
-                    + (row.paused ? pausedLabel : '');
+                    + (row.guest ? guestLabel : '') + (row.paused ? pausedLabel : '');
             },
             bars: function (column, row) {
                 /* a 0-5 rating from eero (mesh quality, client connection quality) as a signal meter: five
@@ -370,7 +378,7 @@ POSSIBILITY OF SUCH DAMAGE.
                     ? '{{ lang._('Now on') }} <strong>' + esc(c.unit) + '</strong>' + (c.band ? ' · ' + esc(c.band) : '')
                       + (c.signal !== null ? ' · ' + esc(c.signal) + ' dBm' : '') + (c.quality !== null ? ' · {{ lang._('quality') }} ' + esc(c.quality) + '/5' : '')
                     : '{{ lang._('Not connected') }}' + (c.last_seen ? ', {{ lang._('last seen') }} ' + esc(new Date(Date.parse(plain(c.last_seen))).toLocaleString()) : '');
-                $d.append($('<h2 class="eero-detail-title"/>').html(icon + esc(c.name) + (c.paused ? pausedLabel : '')
+                $d.append($('<h2 class="eero-detail-title"/>').html(icon + esc(c.name) + (c.guest ? guestLabel : '') + (c.paused ? pausedLabel : '')
                     + ' <small class="text-muted">' + esc([plain(c.type), plain(c.mac) + (c.private_mac ? ' {{ lang._('(private address)') }}' : '')].filter(Boolean).join(' · '))
                     + (c.ip ? ' · ' + formatters.address({id: 'ip'}, c) : '') + '</small>'),
                     $('<p/>').html(now));
@@ -518,6 +526,10 @@ POSSIBILITY OF SUCH DAMAGE.
                     });
                     box.append($('<h4/>').text(plain(g.title)));
                     box.append($('<table class="table table-striped table-condensed" style="margin-bottom: 20px"/>').append(tbody));
+                    if (g.guest) {
+                        box.children('table').last().css('margin-bottom', '10px');
+                        box.append(guestExtras(g.guest));
+                    }
                 });
                 if (canReboot) {
                     box.prepend($('<p/>').append($('<button type="button" class="btn btn-default btn-xs eero-reboot" data-id="all"/>')
@@ -526,14 +538,135 @@ POSSIBILITY OF SUCH DAMAGE.
                 $('#network_body').empty().append(box);
             });
         }
+        /* --- the guest network: who is on it (Overview); on/off, name, password, and its password with a QR code to
+           join and a card to print (Settings) */
+        function guestExtras(gn) {
+            const out = $('<div style="margin-bottom: 20px"/>');
+            if (gn.guests.length) {
+                out.append(table(['{{ lang._('Guest') }}', '{{ lang._('Unit') }}', '{{ lang._('Band') }}', '{{ lang._('Signal') }}', '{{ lang._('Quality') }}'],
+                    gn.guests.map(c => [formatters.client(null, Object.assign({}, c, {guest: false})), formatters.text({id: 'unit'}, c),
+                        formatters.text({id: 'band'}, c), formatters.signal(null, c), formatters.bars({id: 'quality'}, c)])));
+            }
+            return out;
+        }
+        let guestNow = null;                    /* the guest network as last read: {enabled, name, guests} */
+        function loadGuest() {
+            ajaxGet('/api/eero/report/network', {}, function (groups) {
+                const g = (Array.isArray(groups) ? groups : []).find(x => x.guest);
+                guestNow = g ? g.guest : null;
+                $('#guest_form').toggle(!!guestNow);
+                $('#guest_none').toggle(!guestNow);
+                if (!guestNow) return;
+                $('#guest_on').prop('checked', guestNow.enabled);
+                $('#guest_name').val(plain(guestNow.name));
+                $('#guest_password').val('');
+                $('#guest_error').text('');
+                guestWarning();
+            });
+        }
+        function guestWarning() {
+            const n = guestNow ? guestNow.guests.length : 0;
+            const off = guestNow && guestNow.enabled && !$('#guest_on').prop('checked');
+            const text = !n ? '' : off ? n + ' {{ lang._('connected guest(s) will be disconnected.') }}'
+                : $('#guest_password').val() ? n + ' {{ lang._('connected guest(s) will be disconnected until they enter the new password.') }}' : '';
+            $('#guest_warning').text(text).toggle(!!text);
+        }
+        $('#guest_on, #guest_password').on('change input', guestWarning);
+        $('#guest_save').on('click', function () {
+            const btn = $(this).prop('disabled', true);
+            const spin = $('#guest_save_progress').addClass('fa fa-spinner fa-pulse');
+            $('#guest_error').text('');
+            post('/api/eero/guest/set', {enabled: $('#guest_on').prop('checked') ? '1' : '0', name: $('#guest_name').val(),
+                password: $('#guest_password').val()}, function (message) {
+                btn.prop('disabled', false); spin.removeClass('fa fa-spinner fa-pulse');
+                if (message) {
+                    loadGuest();                        /* a partial change shows at once */
+                    setTimeout(() => $('#guest_error').text(plain(message)), 300);
+                } else {
+                    loadGuest();
+                    $('#guest_saved').stop(true).show().delay(2500).fadeOut();
+                }
+            });
+        });
+        $('#guest_show').on('click', () => guestShow(guestNow || {enabled: true}));
+        /* the Wi-Fi QR code phones read with the camera (WIFI:T:WPA;S:<name>;P:<password>;;), special characters escaped */
+        function wifiQR(name, password) {
+            const q = s => s.replace(/([\\;,:"])/g, '\\$1');
+            return 'WIFI:T:WPA;S:' + q(name) + ';P:' + q(password) + ';;';
+        }
+        function guestShow(gn) {
+            ajaxCall('/api/eero/guest/password', {}, function (r) {
+                if (!r || r.result !== 'ok') {
+                    BootstrapDialog.show({
+                        type: BootstrapDialog.TYPE_DANGER,
+                        title: '{{ lang._('Guest network') }}',
+                        message: $('<div/>').text(plain((r && r.message) || '{{ lang._('Something went wrong. Try again.') }}')),
+                        buttons: [{label: '{{ lang._('Close') }}', action: dlg => dlg.close()}]
+                    });
+                    return;
+                }
+                const name = plain(r.name), password = plain(r.password);
+                const qr = $('<div class="eero-qr"/>').qrcode({data: wifiQR(name, password), cellSize: 6, margin: 4});
+                const body = $('<div class="eero-guest-card"/>').append(
+                    gn.enabled ? '' : $('<p class="text-warning"/>').text('{{ lang._('The guest network is off. Turn it on with Edit for guests to join.') }}'),
+                    $('<div class="eero-guest-label"/>').text('{{ lang._('Wi-Fi name') }}'),
+                    $('<div class="eero-guest-value"/>').text(name),
+                    $('<div class="eero-guest-label"/>').text('{{ lang._('Password') }}'),
+                    $('<div class="eero-guest-value eero-guest-pw"/>').text(password || '{{ lang._('(none: the network is open)') }}'),
+                    qr,
+                    $('<p class="text-muted"/>').text('{{ lang._('Point a phone camera at the code to join.') }}'));
+                BootstrapDialog.show({
+                    title: '{{ lang._('Guest network') }}',
+                    message: body,
+                    type: BootstrapDialog.TYPE_DEFAULT,
+                    buttons: [{
+                        label: '{{ lang._('Copy password') }}',
+                        icon: 'fa fa-clipboard',
+                        action: function () {
+                            const btn = this;           /* BootstrapDialog passes the button as this */
+                            navigator.clipboard.writeText(password).then(() => btn.html('<i class="fa fa-check"></i> {{ lang._('Copied') }}'));
+                        }
+                    }, {
+                        label: '{{ lang._('Print') }}',
+                        icon: 'fa fa-print',
+                        action: () => printGuestCard(name, password, qr.find('img').attr('src'))
+                    }, {label: '{{ lang._('Close') }}', cssClass: 'btn-primary', action: dlg => dlg.close()}]
+                });
+            });
+        }
+        /* a card for the guest room: the name, the password and the code, nothing else */
+        function printGuestCard(name, password, img) {
+            const w = window.open('', '_blank', 'width=480,height=640');
+            if (!w) return;
+            const d = w.document;
+            d.title = name;
+            const style = d.createElement('style');
+            style.textContent = 'body{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;text-align:center;margin:48px 24px;color:#111}'
+                + 'h1{font-size:28px;font-weight:500;margin:0 0 28px}.l{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#666;margin-top:18px}'
+                + '.v{font-size:26px;margin-top:4px}.pw{font-family:Menlo,monospace;letter-spacing:.05em}img{width:240px;height:240px;margin-top:28px;image-rendering:pixelated}'
+                + 'p{color:#666;font-size:14px;margin-top:12px}';
+            d.head.appendChild(style);
+            const add = (tag, cls, text) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; d.body.appendChild(e); return e; };
+            add('h1', '', '{{ lang._('Wi-Fi for guests') }}');
+            add('div', 'l', '{{ lang._('Network') }}'); add('div', 'v', name);
+            add('div', 'l', '{{ lang._('Password') }}'); add('div', 'v pw', password);
+            if (img) { add('img').src = img; }
+            add('p', '', '{{ lang._('Point your phone camera at the code to join.') }}');
+            w.focus();
+            setTimeout(() => w.print(), 250);
+        }
         function load(tab) {
             if (tab === '#units') unitView ? showUnit(unitView) : showUnits();
             else if (tab === '#clients') ({list: showClients, moves: showMoves, client: () => showClient(clientView.mac)})[clientView.view]();
             else if (tab === '#overview') showNetwork();
+            else if (tab === '#settings' && canGuest) loadGuest();
         }
         $('#maintabs a[data-toggle="tab"]').on('shown.bs.tab', function (e) { load(e.target.hash); });
         show(window.location.hash);
-        setInterval(function () { load($('#maintabs li.active a').attr('href')); }, 60000);
+        setInterval(function () {
+            const tab = $('#maintabs li.active a').attr('href');
+            if (tab !== '#settings') load(tab);     /* Settings: never overwrite what is being typed */
+        }, 60000);
 
         /* --- status line and the eero account (all from eerod's cache: the page never calls eero) */
 
@@ -804,7 +937,7 @@ POSSIBILITY OF SUCH DAMAGE.
     <li><a data-toggle="tab" href="#units">{{ lang._('Units') }}</a></li>
     <li><a data-toggle="tab" href="#clients">{{ lang._('Clients') }}</a></li>
     <li><a data-toggle="tab" href="#overview">{{ lang._('Overview') }}</a></li>
-{% if canSettings %}
+{% if canSettings or canGuest %}
     <li><a data-toggle="tab" href="#settings">{{ lang._('Settings') }}</a></li>
 {% endif %}
 </ul>
@@ -887,8 +1020,9 @@ POSSIBILITY OF SUCH DAMAGE.
     <div id="overview" class="tab-pane fade in">
         <div id="network_body" style="padding: 10px">{{ lang._('Loading…') }}</div>
     </div>
-{% if canSettings %}
+{% if canSettings or canGuest %}
     <div id="settings" class="tab-pane fade in">
+{% if canSettings %}
         {{ partial('layout_partials/base_form', ['fields': formSettings, 'id': 'frm_settings']) }}
         <div class="table-responsive">
             <table class="table table-striped table-condensed">
@@ -908,6 +1042,52 @@ POSSIBILITY OF SUCH DAMAGE.
                 </tbody>
             </table>
         </div>
+{% endif %}
+{% if canGuest %}
+        <div class="table-responsive">
+            <table class="table table-striped table-condensed">
+                <colgroup><col class="col-md-3"/><col class="col-md-9"/></colgroup>
+                <thead><tr><th colspan="2"><div style="padding: 5px 0; font-size: 16px"><b>{{ lang._('Guest network') }}</b></div></th></tr></thead>
+                <tbody id="guest_none" style="display: none">
+                    <tr><td colspan="2" class="text-muted">{{ lang._('Nothing from eero yet: sign in to eero first.') }}</td></tr>
+                </tbody>
+                <tbody id="guest_form" style="display: none">
+                    <tr>
+                        <td><div class="control-label"><b>{{ lang._('Guest network') }}</b></div></td>
+                        <td>
+                            <label style="font-weight: normal"><input type="checkbox" id="guest_on"/> {{ lang._('On') }}</label>
+                            <div class="help-block">{{ lang._('A separate Wi-Fi network for visitors: internet only, kept off the rest of the network by eero.') }}</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><div class="control-label"><b>{{ lang._('Wi-Fi name') }}</b></div></td>
+                        <td>
+                            <input type="text" class="form-control" id="guest_name" maxlength="32"/>
+                            <div class="help-block">{{ lang._('What guests see in their Wi-Fi list. Up to 32 characters.') }}</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><div class="control-label"><b>{{ lang._('New password') }}</b></div></td>
+                        <td>
+                            <input type="text" class="form-control" id="guest_password" maxlength="63" autocomplete="off" spellcheck="false" placeholder="{{ lang._('Leave empty to keep the current password') }}"/>
+                            <div class="help-block">{{ lang._('8 to 63 characters.') }}</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td></td>
+                        <td>
+                            <p class="text-warning" id="guest_warning" style="display: none"></p>
+                            <button type="button" class="btn btn-primary" id="guest_save">{{ lang._('Save') }} <i id="guest_save_progress"></i></button>
+                            <button type="button" class="btn btn-default" id="guest_show"><i class="fa fa-qrcode"></i> {{ lang._('Show password and QR code') }}</button>
+                            <span id="guest_saved" class="text-muted" style="display: none; margin-left: 8px"><i class="fa fa-check"></i> {{ lang._('Saved') }}</span>
+                            <div class="text-danger" id="guest_error" style="margin-top: 8px"></div>
+                            <div class="help-block">{{ lang._('Saved to eero right away; no need to Apply. Every change, and every look at the password, is logged with your user name; the password itself is not.') }}</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+{% endif %}
     </div>
 {% endif %}
 </div>

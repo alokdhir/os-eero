@@ -34,4 +34,10 @@
             <pattern>api/eero/clients/pause</pattern>
         </patterns>
     </page-eero-clients>
+    <page-eero-guest>
+        <name>eero: guest network</name>
+        <patterns>
+            <pattern>api/eero/guest/*</pattern>
+        </patterns>
+    </page-eero-guest>
 </acl>
