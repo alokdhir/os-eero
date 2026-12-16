@@ -33,8 +33,8 @@ look at the guest password (never the password itself).
 
 ## Screenshots
 
-All from a real home network, with people's names blurred. The address bar shows the router's IP
-address, not its host name, on purpose: it keeps the domain out of the pictures.
+All from a real home network, with people's names, the network's name and the router's host name
+blurred or kept out of the pictures.
 
 **Units**: every eero unit, its backhaul, mesh quality and clients.
 
@@ -57,7 +57,7 @@ address, not its host name, on purpose: it keeps the domain out of the pictures.
 
 ![The OPNsense dashboard with the eero widget](docs/images/dashboard.png)
 
-![Settings: enable, history to keep, and the eero account](docs/images/settings.png)
+![Settings: enable, history to keep, the eero account, and the guest network's name, password and QR code](docs/images/settings.png)
 
 ## Better with Loupe
 
