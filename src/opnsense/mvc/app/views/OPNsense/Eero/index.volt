@@ -1036,7 +1036,7 @@ POSSIBILITY OF SUCH DAMAGE.
                                 <button type="button" class="btn btn-default btn-xs" id="eero_signin">{{ lang._('Sign in') }}</button>
                                 <button type="button" class="btn btn-default btn-xs" id="eero_signout" style="display: none">{{ lang._('Sign out') }}</button>
                             </div>
-                            <div class="help-block">{{ lang._('Signing in or out takes effect right away; no need to Apply. The router signs in to eero like the app does. The session is kept on the router, readable by root only, and not in the configuration or its backups.') }}</div>
+                            <div class="help-block">{{ lang._('Signing in or out takes effect right away; no need to Apply. The router signs in to eero like the app does. The session is kept on the router, readable only by the eero user the plugin runs as, and not in the configuration or its backups.') }}</div>
                         </td>
                     </tr>
                 </tbody>
